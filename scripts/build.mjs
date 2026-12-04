@@ -11,13 +11,17 @@ function run(args) {
   if (r.status !== 0) process.exit(r.status || 1);
 }
 if (process.env.DEPLOY_ENV === "production") {
+  let dbReady = true;
   try {
     databaseOptions();
   } catch (error) {
-    console.error(databaseErrorMessage(error));
-    process.exit(1);
+    dbReady = false;
+    console.warn(
+      `[build] Skipping database setup: ${databaseErrorMessage(error)}\n` +
+        "[build] Set DB_* or DATABASE_URL in Hostinger's environment variables and run `npm run db:setup` once.",
+    );
   }
-  run(["--import", "tsx", "lib/setup.ts"]);
+  if (dbReady) run(["--import", "tsx", "lib/setup.ts"]);
 }
 run(["node_modules/next/dist/bin/next", "build"]);
 run(["scripts/postbuild.mjs"]);
