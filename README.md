@@ -30,7 +30,7 @@ npm run dev
 
 `npm run db:setup` creates tables if absent and inserts initial settings only when no settings exist. It preserves bookings and settings. It requires CREATE TABLE permission during setup. Future schema changes need explicit migrations; it does not rewrite existing tables.
 
-Without DATABASE_URL, the public page runs in clearly labelled preview mode and will not accept bookings. Admin access requires the database.
+Without database connection variables, the public page runs in clearly labelled preview mode and will not accept bookings. Admin access requires the database.
 
 ## Hostinger deployment from GitHub
 
@@ -47,6 +47,8 @@ Use Hostinger's **Node.js Web App** deployment, with repository `elias1435/booki
 | Network interface | `HOSTNAME=0.0.0.0` |
 | Port | Use the platform-provided `PORT` |
 
+The tracked `.npmrc` includes development dependencies during installation, including the TypeScript tools required by the build. Keep `NODE_ENV=production`.
+
 The build copies `public` and `.next/static` into the standalone output. With `DEPLOY_ENV=production`, the build also initializes the MySQL schema before compiling and fails early if the database is unreachable.
 
 Add the following in **Hostinger environment variables**, never in GitHub:
@@ -54,7 +56,12 @@ Add the following in **Hostinger environment variables**, never in GitHub:
 | Variable | Purpose |
 | --- | --- |
 | `DEPLOY_ENV=production` | Initialize schema during deployment |
-| `DATABASE_URL` | MySQL connection URL; URL-encode username/password special characters |
+| `DB_HOST` | MySQL hostname, such as srv447.hstgr.io |
+| `DB_PORT` | MySQL port, normally 3306 |
+| `DB_USER` | MySQL username |
+| `DB_PASSWORD` | Raw MySQL password; no URL encoding in Hostinger's value field |
+| `DB_NAME` | MySQL database name |
+| `DATABASE_URL` | Optional legacy alternative; remove DB_HOST/DB_USER/DB_PASSWORD/DB_NAME to use it and URL-encode credentials |
 | `APP_URL` | Your canonical HTTPS site URL, with no trailing slash |
 | `HOSTNAME=0.0.0.0` | Bind the standalone server to the expected interface |
 | `SESSION_SECRET` | Random secret, minimum 32 characters |
@@ -66,6 +73,8 @@ Add the following in **Hostinger environment variables**, never in GitHub:
 | `SMTP_PASSWORD` | SMTP password |
 | `SMTP_FROM` | Verified sender, e.g. `Golf Booking <bookings@your-domain.com>` |
 | `CRON_SECRET` | Separate random secret for the email retry endpoint |
+
+Separate DB_* fields take precedence over DATABASE_URL. Configure all four required fields together; DB_PORT defaults to 3306. Remove the old DATABASE_URL from Hostinger when switching to separate fields. Keep raw passwords unchanged in Hostinger; if using a local .env file, wrap passwords containing # or spaces in quotes. Configuration errors are reported without printing connection strings or passwords.
 
 Generate each secret independently using `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` on your computer. Keep these values private. If MySQL is hosted separately, allow the Node app server's outbound IP in the database's Remote MySQL settings. Configure sender-domain SPF/DKIM as instructed by your mail provider.
 

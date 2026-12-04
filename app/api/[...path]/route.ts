@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import type { RowDataPacket } from "mysql2/promise";
 import { db, settings } from "@/lib/db";
+import { hasDatabaseConfiguration } from "@/lib/database-config.mjs";
 import { settingsSchema } from "@/lib/config";
 import { isAdmin, limit, signIn } from "@/lib/auth";
 import { queueMail, flushMail } from "@/lib/mail";
@@ -62,13 +63,13 @@ async function handler(
     if (path === "settings" && req.method === "GET")
       return reply({
         settings: await settings(),
-        databaseReady: !!process.env.DATABASE_URL,
+        databaseReady: hasDatabaseConfiguration(),
       });
     if (path === "availability" && req.method === "GET") {
       const s = await settings();
       const date = req.nextUrl.searchParams.get("date") || "";
       if (!validateDate(date, s)) return reply({ reserved: [], closed: true });
-      if (!process.env.DATABASE_URL)
+      if (!hasDatabaseConfiguration())
         return reply({ reserved: [], preview: true });
       const [reserved] = await db().query<RowDataPacket[]>(
         "SELECT bay_id AS bayId,minute FROM reservations WHERE date=?",
@@ -426,7 +427,7 @@ async function handler(
     );
     return reply(
       {
-        error: process.env.DATABASE_URL
+        error: hasDatabaseConfiguration()
           ? "The request could not be completed. Please try again."
           : "Booking is not live yet. Configure the database to accept reservations.",
       },

@@ -1,17 +1,27 @@
 import mysql from "mysql2/promise";
 import { defaults, settingsSchema, type Settings } from "./config";
+import {
+  databaseOptions,
+  hasDatabaseConfiguration,
+} from "./database-config.mjs";
 let pool: mysql.Pool | undefined;
 export function db() {
-  if (!process.env.DATABASE_URL) throw new Error("Database not configured");
   return (pool ??= mysql.createPool({
-    uri: process.env.DATABASE_URL,
+    ...databaseOptions(),
     connectionLimit: 8,
     dateStrings: true,
     timezone: "Z",
   }));
 }
+export async function closeDatabase() {
+  if (pool) {
+    const existing = pool;
+    pool = undefined;
+    await existing.end();
+  }
+}
 export async function settings(): Promise<Settings> {
-  if (!process.env.DATABASE_URL) return defaults;
+  if (!hasDatabaseConfiguration()) return defaults;
   const [rows] = await db().query<mysql.RowDataPacket[]>(
     "SELECT value FROM settings WHERE id=1",
   );
