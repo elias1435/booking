@@ -9,7 +9,7 @@ export async function generateMetadata(): Promise<Metadata> {
     s = await settings();
   } catch {}
   return {
-    title: `${s.labels.heroTitle} | ${s.businessName}`,
+    title: `${s.businessName} | ${s.labels.heroTitle}`,
     description: s.intro,
   };
 }

@@ -30,6 +30,30 @@ export async function settings(): Promise<Settings> {
     typeof rows[0].value === "string"
       ? JSON.parse(rows[0].value)
       : rows[0].value;
+  // Values that came from the original placeholder defaults are replaced
+  // with the current business details.
+  // An old personal address saved as the public contact email keeps
+  // receiving booking notifications (editable in Admin → Settings) but is
+  // no longer shown on the website.
+  if (
+    stored.contactEmail === "elias1435@gmail.com" &&
+    !stored.notificationEmail
+  )
+    stored.notificationEmail = stored.contactEmail;
+  const legacy: Record<string, unknown[]> = {
+    contactEmail: ["elias1435@gmail.com", "bookings@example.com"],
+    phone: [""],
+    address: [""],
+    logoUrl: [""],
+    heroUrl: [
+      "",
+      "https://udrgolf.com/wp-content/uploads/2026/08/udr-gallery2-4.png",
+    ],
+    hours: [""],
+    closeHour: [23],
+  };
+  for (const [key, old] of Object.entries(legacy))
+    if (key in stored && old.includes(stored[key])) delete stored[key];
   return settingsSchema.parse({
     ...defaults,
     ...stored,

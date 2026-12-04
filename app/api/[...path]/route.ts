@@ -74,6 +74,7 @@ async function handler(
         if (!allowed.has(hostOf(origin)))
           return reply({ error: "Invalid request origin" }, 403);
       }
+    }
     if (path === "settings" && req.method === "GET")
       return reply({
         settings: await settings(),
@@ -173,12 +174,13 @@ async function handler(
           `${s.businessName} — Booking confirmed`,
           `Hi ${b.name},\n\nYour booking is confirmed.\nReference: ${id}\nDate: ${b.date} (${s.timezone})\n${detail}\nTotal: ${new Intl.NumberFormat("en", { style: "currency", currency: s.currency }).format(total / 100)} — pay at the venue.\n\nManage or cancel your booking:\n${url}\n\n${s.address}\n${s.phone}\n${s.contactEmail}`,
         );
-        if (s.contactEmail !== "bookings@example.com")
+        const notifyTo = s.notificationEmail || s.contactEmail;
+        if (notifyTo && notifyTo !== "bookings@example.com")
           await queueMail(
             c,
             id,
             "admin",
-            s.contactEmail,
+            notifyTo,
             `${s.businessName} — New booking`,
             `${b.name}\n${b.email}\n${b.phone}\n${b.date}\n${detail}\nNotes: ${b.notes}\nReference: ${id}`,
           );

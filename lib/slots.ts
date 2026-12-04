@@ -1,6 +1,13 @@
 import { DateTime } from "luxon";
 import type { Settings } from "./config";
 export type Slot = { bayId: number; minute: number };
+/** Closing hour for a date: Friday and Saturday use weekendCloseHour. */
+export function closeHourFor(date: string, s: Settings) {
+  const weekday = DateTime.fromISO(date, { zone: s.timezone }).weekday;
+  return weekday === 5 || weekday === 6
+    ? (s.weekendCloseHour ?? s.closeHour)
+    : s.closeHour;
+}
 export function localNow(s: Settings) {
   return DateTime.now().setZone(s.timezone);
 }
@@ -40,7 +47,7 @@ export function validateSlots(date: string, slots: Slot[], s: Settings) {
         Number.isInteger(x.minute) &&
         x.minute % 30 === 0 &&
         x.minute >= s.openHour * 60 &&
-        x.minute < s.closeHour * 60 &&
+        x.minute < closeHourFor(date, s) * 60 &&
         slotStart(date, x.minute, s) > localNow(s),
     )
   );

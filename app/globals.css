@@ -986,3 +986,194 @@ footer p {
   max-width: 55%;
   font-size: clamp(18px, 2.6vw, 32px);
 }
+
+/* ---------- Hero, logo, footer ---------- */
+html,
+body {
+  overflow-x: hidden;
+}
+.brand img,
+.public-site .brand img {
+  width: auto;
+  height: 96px;
+  max-height: none;
+  max-width: 100%;
+  object-fit: contain;
+}
+.hero {
+  background-color: #111;
+}
+.hero-text {
+  max-width: 900px;
+}
+.hero-eyebrow {
+  color: #fff;
+  opacity: 0.85;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  margin: 0 0 10px;
+}
+.hero h1,
+.public-site .hero h1 {
+  font-size: clamp(36px, 7vw, 76px);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+  overflow-wrap: anywhere;
+}
+footer {
+  grid-template-columns: 2fr 1fr 1fr;
+}
+footer h3 {
+  margin-bottom: 14px;
+}
+footer a {
+  text-decoration: none;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+footer a:hover {
+  text-decoration: underline;
+}
+
+/* Sticky time column while scrolling the timetable sideways */
+.grid-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+.timetable th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+
+/* ---------- Tablet ---------- */
+@media (max-width: 900px) {
+  .brand img,
+  .public-site .brand img {
+    height: 76px;
+  }
+  footer {
+    grid-template-columns: 1fr 1fr;
+  }
+  footer > div:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- Phone ---------- */
+@media (max-width: 600px) {
+  .site-header {
+    padding: 14px 16px;
+    align-items: center;
+    gap: 12px;
+  }
+  .public-site .brand {
+    max-width: 50%;
+  }
+  .brand img,
+  .public-site .brand img {
+    height: 60px;
+  }
+  .site-header nav {
+    gap: 10px;
+  }
+  .site-header .button {
+    padding: 10px 14px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .hero {
+    height: auto;
+    min-height: 320px;
+    padding: 120px 16px 40px;
+    background-position: 30% center;
+  }
+  .hero-eyebrow {
+    font-size: 11px;
+    letter-spacing: 2px;
+  }
+  .hero h1,
+  .public-site .hero h1 {
+    font-size: 36px;
+  }
+  main {
+    padding: 0;
+  }
+  .booking-section {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .policy-panel {
+    margin: 32px 12px 28px;
+  }
+  .toolbar {
+    gap: 14px;
+  }
+  .date-controls {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .date-controls label {
+    flex: 1 1 100%;
+    order: -1;
+  }
+  .date-controls button {
+    flex: 1;
+    padding: 12px 10px;
+  }
+  .filters {
+    width: 100%;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .filters button {
+    flex: 0 0 auto;
+    padding: 9px 14px;
+  }
+  .grid-scroll {
+    margin: 0 -12px;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .timetable {
+    min-width: 640px;
+  }
+  .timetable th:first-child {
+    width: 58px;
+  }
+  .timetable thead th {
+    font-size: 13px;
+    height: 60px;
+  }
+  .checkout {
+    padding: 20px 14px;
+  }
+  .total {
+    font-size: 19px;
+  }
+  footer {
+    grid-template-columns: 1fr;
+    padding: 40px 20px;
+    gap: 20px;
+  }
+  footer > div:first-child,
+  footer .copyright {
+    grid-column: 1;
+  }
+}
+@media (max-width: 480px) {
+  .policy-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 360px) {
+  .brand img,
+  .public-site .brand img {
+    height: 50px;
+  }
+  .site-header .button {
+    padding: 9px 10px;
+    font-size: 11px;
+  }
+}

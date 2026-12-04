@@ -208,7 +208,16 @@ export default function Admin() {
               : e.target.value) as never,
           )
         }
-        required={!["logoUrl", "heroUrl", "phone", "address"].includes(key)}
+        required={
+          ![
+            "logoUrl",
+            "heroUrl",
+            "phone",
+            "address",
+            "hours",
+            "notificationEmail",
+          ].includes(key)
+        }
       />
     </label>
   );
@@ -415,14 +424,19 @@ export default function Admin() {
               <h2>Business & appearance</h2>
               <div className="form-grid">
                 {field("businessName", "Business name")}
-                {field("contactEmail", "Admin / contact email", "email")}
+                {field("contactEmail", "Public contact email (shown on website)", "email")}
+                {field(
+                  "notificationEmail",
+                  "Booking notification email (admin)",
+                  "email",
+                )}
                 {field("phone", "Phone")}
                 {field("address", "Address")}
                 {field("timezone", "Timezone (Lethbridge: America/Edmonton)")}
                 {field("currency", "Currency code (e.g. CAD, USD, BDT)")}
                 {field("primaryColor", "Accent / button color", "color")}
-                {field("logoUrl", "Logo image URL", "url")}
-                {field("heroUrl", "Hero background URL", "url")}
+                {field("logoUrl", "Logo image URL or /path")}
+                {field("heroUrl", "Hero background URL or /path")}
                 {field("heading", "Booking heading")}
                 <label className="full">
                   Introduction
@@ -500,7 +514,20 @@ export default function Admin() {
               <h2>Hours, rates & booking rules</h2>
               <div className="form-grid">
                 {field("openHour", "Opening hour (0–23)", "number")}
-                {field("closeHour", "Closing hour (1–24)", "number")}
+                {field("closeHour", "Closing hour Sun–Thu (1–24)", "number")}
+                {field(
+                  "weekendCloseHour",
+                  "Closing hour Fri–Sat (1–24, 24 = midnight)",
+                  "number",
+                )}
+                <label className="full">
+                  Opening hours text (shown in footer)
+                  <textarea
+                    rows={2}
+                    value={s.hours}
+                    onChange={(e) => update("hours", e.target.value as never)}
+                  />
+                </label>
                 {field("hourlyRate", "Standard hourly rate", "number")}
                 {field("happyHourlyRate", "Happy hour hourly rate", "number")}
                 {field("happyStart", "Happy hour starts (0–23)", "number")}

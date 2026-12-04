@@ -7,6 +7,7 @@ import {
   timeLabel,
   localNow,
   slotStart,
+  closeHourFor,
   type Slot,
 } from "@/lib/slots";
 import { api, money } from "@/lib/client";
@@ -39,10 +40,13 @@ export function SiteHeader({ s }: { s: Settings }) {
       <div
         className="hero"
         style={{
-          backgroundImage: `linear-gradient(90deg,rgba(0,0,0,.55),rgba(0,0,0,.45)),url("${s.heroUrl}")`,
+          backgroundImage: `linear-gradient(180deg,rgba(0,0,0,.55) 0%,rgba(0,0,0,.35) 45%,rgba(0,0,0,.7) 100%),url("${s.heroUrl || "/images/hero.jpg"}")`,
         }}
       >
-        <h1>{s.labels.heroTitle}</h1>
+        <div className="hero-text">
+          <p className="hero-eyebrow">{s.labels.heroTitle}</p>
+          <h1>{s.businessName}</h1>
+        </div>
       </div>
     </>
   );
@@ -52,10 +56,28 @@ export function SiteFooter({ s }: { s: Settings }) {
     <footer id="contact">
       <div>
         <h3>{s.businessName}</h3>
-        <p>{s.address}</p>
-        <p>{s.phone}</p>
-        <a href={`mailto:${s.contactEmail}`}>{s.contactEmail}</a>
+        {s.address && (
+          <a
+            href={`https://maps.google.com/?q=${encodeURIComponent(s.address)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {s.address}
+          </a>
+        )}
+        {s.phone && (
+          <a href={`tel:${s.phone.replace(/[^\d+]/g, "")}`}>{s.phone}</a>
+        )}
+        {s.contactEmail && (
+          <a href={`mailto:${s.contactEmail}`}>{s.contactEmail}</a>
+        )}
       </div>
+      {s.hours && (
+        <div>
+          <h3>Hours</h3>
+          <p>{s.hours}</p>
+        </div>
+      )}
       <div>
         <h3>{s.labels.menuTitle}</h3>
         <a href="/book">{s.labels.bookingLink}</a>
@@ -229,7 +251,7 @@ export function SlotPicker({
             </thead>
             <tbody>
               {Array.from(
-                { length: s.closeHour - s.openHour },
+                { length: closeHourFor(date, s) - s.openHour },
                 (_, i) => s.openHour + i,
               ).map((hour) => (
                 <tr key={hour}>
