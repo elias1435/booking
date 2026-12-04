@@ -1,0 +1,107 @@
+import { z } from "zod";
+import { textDefaults, colorDefaults } from "./customization";
+export const settingsSchema = z
+  .object({
+    businessName: z.string().min(1).max(80),
+    timezone: z.string().refine((v) => {
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: v });
+        return true;
+      } catch {
+        return false;
+      }
+    }, "Invalid timezone"),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    contactEmail: z.email(),
+    phone: z.string().max(60),
+    address: z.string().max(300),
+    primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    labels: z.record(z.string(), z.string().max(2000)).default(textDefaults),
+    colors: z
+      .record(z.string(), z.string().regex(/^#[0-9a-fA-F]{6}$/))
+      .default(colorDefaults),
+    logoUrl: z.union([z.literal(""), z.url()]),
+    heroUrl: z.union([z.literal(""), z.url()]),
+    heading: z.string().min(1).max(150),
+    intro: z.string().max(500),
+    cancellationHours: z.number().int().min(0).max(168),
+    advanceDays: z.number().int().min(1).max(365),
+    openHour: z.number().int().min(0).max(23),
+    closeHour: z.number().int().min(1).max(24),
+    happyStart: z.number().int().min(0).max(23),
+    happyEnd: z.number().int().min(0).max(24),
+    hourlyRate: z.number().min(0).max(10000),
+    happyHourlyRate: z.number().min(0).max(10000),
+    closedDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(366),
+    bays: z
+      .array(
+        z.object({
+          id: z.number().int().positive(),
+          name: z.string().min(1).max(40),
+          type: z.enum(["private", "open"]),
+          rightHandOnly: z.boolean(),
+          active: z.boolean(),
+        }),
+      )
+      .min(1)
+      .max(30),
+    policies: z
+      .array(z.object({ title: z.string().max(80), body: z.string().max(500) }))
+      .max(8),
+  })
+  .refine(
+    (v) => v.closeHour > v.openHour,
+    "Closing time must follow opening time",
+  )
+  .refine(
+    (v) => new Set(v.bays.map((b) => b.id)).size === v.bays.length,
+    "Bay IDs must be unique",
+  );
+export type Settings = z.infer<typeof settingsSchema>;
+export const defaults: Settings = {
+  businessName: "Luxe Golf Lethbridge",
+  timezone: "America/Edmonton",
+  currency: "CAD",
+  contactEmail: "elias1435@gmail.com",
+  phone: "",
+  address: "",
+  primaryColor: "#de042c",
+  labels: textDefaults,
+  colors: colorDefaults,
+  logoUrl: "",
+  heroUrl: "https://udrgolf.com/wp-content/uploads/2026/08/udr-gallery2-4.png",
+  heading: "Choose a date, pick tee times, then book.",
+  intro:
+    "Rates are per bay. Tee times are 30 minutes, at half the hourly rate. Multiple tee times can be selected.",
+  cancellationHours: 4,
+  advanceDays: 60,
+  openHour: 10,
+  closeHour: 23,
+  happyStart: 10,
+  happyEnd: 14,
+  hourlyRate: 45,
+  happyHourlyRate: 30,
+  closedDates: [],
+  bays: Array.from({ length: 6 }, (_, i) => ({
+    id: i + 1,
+    name: `Bay ${String(i + 1).padStart(2, "0")}`,
+    type: [0, 3, 4].includes(i) ? "private" : "open",
+    rightHandOnly: i === 5,
+    active: true,
+  })),
+  policies: [
+    {
+      title: "Cancellation policy",
+      body: "To avoid any cancellation penalties, please cancel or reschedule your booking at least {cancellationHours} hours in advance.",
+    },
+    {
+      title: "Bring your clubs",
+      body: "We recommend bringing your own golf clubs whenever possible. A limited number of rental clubs are available.",
+    },
+    {
+      title: "Play responsibly",
+      body: "Guests are responsible for safe use of the facility.",
+    },
+    { title: "Bay 6", body: "Right-handed use only." },
+  ],
+};

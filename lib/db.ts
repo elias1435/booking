@@ -1,0 +1,49 @@
+import mysql from "mysql2/promise";
+import { defaults, settingsSchema, type Settings } from "./config";
+let pool: mysql.Pool | undefined;
+export function db() {
+  if (!process.env.DATABASE_URL) throw new Error("Database not configured");
+  return (pool ??= mysql.createPool({
+    uri: process.env.DATABASE_URL,
+    connectionLimit: 8,
+    dateStrings: true,
+    timezone: "Z",
+  }));
+}
+export async function settings(): Promise<Settings> {
+  if (!process.env.DATABASE_URL) return defaults;
+  const [rows] = await db().query<mysql.RowDataPacket[]>(
+    "SELECT value FROM settings WHERE id=1",
+  );
+  if (!rows.length) return defaults;
+  const stored =
+    typeof rows[0].value === "string"
+      ? JSON.parse(rows[0].value)
+      : rows[0].value;
+  return settingsSchema.parse({
+    ...defaults,
+    ...stored,
+    labels: { ...defaults.labels, ...stored.labels },
+    colors: { ...defaults.colors, ...stored.colors },
+  });
+}
+export async function initialize() {
+  await db().query(
+    `CREATE TABLE IF NOT EXISTS settings (id INT PRIMARY KEY,value JSON NOT NULL)`,
+  );
+  await db().query(
+    `CREATE TABLE IF NOT EXISTS bookings (id VARCHAR(36) PRIMARY KEY, token_hash CHAR(64) NOT NULL, date CHAR(10) NOT NULL, name VARCHAR(120) NOT NULL,email VARCHAR(254) NOT NULL,phone VARCHAR(60) NOT NULL,notes TEXT,slots JSON NOT NULL,total INT NOT NULL,currency CHAR(3) NOT NULL,status VARCHAR(20) NOT NULL DEFAULT 'confirmed',created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(date),INDEX(email))`,
+  );
+  await db().query(
+    `CREATE TABLE IF NOT EXISTS reservations (date CHAR(10) NOT NULL,bay_id INT NOT NULL,minute INT NOT NULL,booking_id VARCHAR(36) NOT NULL,PRIMARY KEY(date,bay_id,minute),FOREIGN KEY(booking_id) REFERENCES bookings(id))`,
+  );
+  await db().query(
+    `CREATE TABLE IF NOT EXISTS mail_queue (id VARCHAR(36) PRIMARY KEY,booking_id VARCHAR(36) NOT NULL,kind VARCHAR(30) NOT NULL,payload JSON NOT NULL,attempts INT DEFAULT 0,sent_at TIMESTAMP NULL,last_error TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
+  );
+  await db().query(
+    `CREATE TABLE IF NOT EXISTS rate_limits (id CHAR(64) PRIMARY KEY,hits INT NOT NULL,expires_at BIGINT NOT NULL)`,
+  );
+  await db().query("INSERT IGNORE INTO settings (id,value) VALUES(1,?)", [
+    JSON.stringify(defaults),
+  ]);
+}

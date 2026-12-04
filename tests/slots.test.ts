@@ -1,0 +1,106 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { defaults, settingsSchema } from "../lib/config";
+import {
+  slotPrice,
+  validateSlots,
+  validateDate,
+  localNow,
+  slotStart,
+} from "../lib/slots";
+const future = localNow(defaults).plus({ days: 2 }).toISODate()!;
+test("happy hour and standard half-hour rates use integer cents", () => {
+  assert.equal(slotPrice(12 * 60, defaults), 1500);
+  assert.equal(slotPrice(14 * 60, defaults), 2250);
+  assert.equal(slotPrice(13 * 60 + 30, defaults), 1500);
+});
+test("valid future multi-bay slots are accepted", () =>
+  assert.equal(
+    validateSlots(
+      future,
+      [
+        { bayId: 1, minute: 600 },
+        { bayId: 2, minute: 630 },
+      ],
+      defaults,
+    ),
+    true,
+  ));
+test("duplicates, missing bays, disabled bays and invalid intervals are rejected", () => {
+  assert.equal(
+    validateSlots(
+      future,
+      [
+        { bayId: 1, minute: 600 },
+        { bayId: 1, minute: 600 },
+      ],
+      defaults,
+    ),
+    false,
+  );
+  assert.equal(
+    validateSlots(future, [{ bayId: 99, minute: 600 }], defaults),
+    false,
+  );
+  assert.equal(
+    validateSlots(future, [{ bayId: 1, minute: 615 }], defaults),
+    false,
+  );
+  assert.equal(
+    validateSlots(future, [{ bayId: 1, minute: 1380 }], defaults),
+    false,
+  );
+  assert.equal(
+    validateSlots(future, [{ bayId: 1, minute: 600 }], {
+      ...defaults,
+      bays: defaults.bays.map((b) => ({ ...b, active: false })),
+    }),
+    false,
+  );
+});
+test("past dates, closures, malformed and out-of-window dates are rejected", () => {
+  assert.equal(validateDate("2020-01-01", defaults), false);
+  assert.equal(validateDate("2026-02-30", defaults), false);
+  assert.equal(
+    validateDate(future, { ...defaults, closedDates: [future] }),
+    false,
+  );
+  assert.equal(
+    validateDate(localNow(defaults).plus({ days: 61 }).toISODate()!, defaults),
+    false,
+  );
+});
+test("venue timezone determines appointment instants", () => {
+  const s = { ...defaults, timezone: "Asia/Dhaka" };
+  assert.equal(
+    slotStart("2027-01-01", 600, s).toUTC().toISO(),
+    "2027-01-01T04:00:00.000Z",
+  );
+});
+test("settings reject invalid timezone, hours and duplicate IDs", () => {
+  assert.equal(
+    settingsSchema.safeParse({ ...defaults, timezone: "bad/zone" }).success,
+    false,
+  );
+  assert.equal(
+    settingsSchema.safeParse({ ...defaults, closeHour: 9 }).success,
+    false,
+  );
+  assert.equal(
+    settingsSchema.safeParse({
+      ...defaults,
+      bays: [defaults.bays[0], defaults.bays[0]],
+    }).success,
+    false,
+  );
+});
+test("daylight saving changes keep local booking hours stable", () => {
+  assert.equal(
+    slotStart("2027-03-14", 600, defaults).toFormat("HH:mm"),
+    "10:00",
+  );
+  assert.equal(
+    slotStart("2027-11-07", 600, defaults).toFormat("HH:mm"),
+    "10:00",
+  );
+});

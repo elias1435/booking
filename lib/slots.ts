@@ -1,0 +1,53 @@
+import { DateTime } from "luxon";
+import type { Settings } from "./config";
+export type Slot = { bayId: number; minute: number };
+export function localNow(s: Settings) {
+  return DateTime.now().setZone(s.timezone);
+}
+export function validateDate(date: string, s: Settings) {
+  const d = DateTime.fromISO(date, { zone: s.timezone });
+  const now = localNow(s);
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    d.isValid &&
+    d.startOf("day") >= now.startOf("day") &&
+    d.startOf("day") <= now.startOf("day").plus({ days: s.advanceDays }) &&
+    !s.closedDates.includes(date)
+  );
+}
+export function slotStart(date: string, minute: number, s: Settings) {
+  return DateTime.fromISO(
+    `${date}T${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`,
+    { zone: s.timezone },
+  );
+}
+export function slotPrice(minute: number, s: Settings) {
+  return Math.round(
+    (minute >= s.happyStart * 60 && minute < s.happyEnd * 60
+      ? s.happyHourlyRate
+      : s.hourlyRate) * 50,
+  );
+}
+export function validateSlots(date: string, slots: Slot[], s: Settings) {
+  return (
+    validateDate(date, s) &&
+    slots.length > 0 &&
+    slots.length <= 48 &&
+    new Set(slots.map((x) => `${x.bayId}:${x.minute}`)).size === slots.length &&
+    slots.every(
+      (x) =>
+        s.bays.some((b) => b.id === x.bayId && b.active) &&
+        Number.isInteger(x.minute) &&
+        x.minute % 30 === 0 &&
+        x.minute >= s.openHour * 60 &&
+        x.minute < s.closeHour * 60 &&
+        slotStart(date, x.minute, s) > localNow(s),
+    )
+  );
+}
+export function timeLabel(minute: number) {
+  return DateTime.fromObject({
+    hour: Math.floor(minute / 60) % 24,
+    minute: minute % 60,
+  }).toFormat("h:mm a");
+}
