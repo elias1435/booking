@@ -53,13 +53,27 @@ async function handler(
     const admin = await isAdmin();
     if (req.method !== "GET") {
       const origin = req.headers.get("origin");
-      if (
-        origin &&
-        origin !== req.nextUrl.origin &&
-        origin !== process.env.APP_URL
-      )
-        return reply({ error: "Invalid request origin" }, 403);
-    }
+      if (origin) {
+        const hostOf = (u?: string | null) => {
+          try {
+            return u ? new URL(u).host.toLowerCase() : "";
+          } catch {
+            return "";
+          }
+        };
+        const allowed = new Set(
+          [
+            req.headers.get("x-forwarded-host")?.split(",")[0].trim(),
+            req.headers.get("host"),
+            req.nextUrl.host,
+            hostOf(process.env.APP_URL),
+          ]
+            .filter(Boolean)
+            .map((h) => h!.toLowerCase()),
+        );
+        if (!allowed.has(hostOf(origin)))
+          return reply({ error: "Invalid request origin" }, 403);
+      }
     if (path === "settings" && req.method === "GET")
       return reply({
         settings: await settings(),
