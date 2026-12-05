@@ -4,6 +4,8 @@ import { defaults, type Settings } from "@/lib/config";
 import { api, money } from "@/lib/client";
 import { timeLabel, type Slot } from "@/lib/slots";
 import ActivityPanel from "./activity";
+import UsersPanel, { AccountPanel } from "./users";
+import PaymentsPanel from "./payments";
 type Booking = {
   id: string;
   date: string;
@@ -19,6 +21,7 @@ type Booking = {
 };
 export default function Admin() {
   const [auth, setAuth] = useState<boolean | null>(null);
+  const [me, setMe] = useState<{ email: string; role: string; uid: number } | null>(null);
   const [tab, setTab] = useState("bookings");
   const [s, setS] = useState<Settings>(defaults);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -49,7 +52,10 @@ export default function Admin() {
   }
   useEffect(() => {
     api("session")
-      .then((d) => setAuth(d.admin))
+      .then((d) => {
+        setAuth(d.admin);
+        setMe(d.me);
+      })
       .catch((e) => {
         setAuth(false);
         setError(e.message);
@@ -68,7 +74,9 @@ export default function Admin() {
         email: f.get("email"),
         password: f.get("password"),
       });
-      setAuth(true);
+      const d = await api("session");
+      setMe(d.me);
+      setAuth(d.admin);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -227,7 +235,10 @@ export default function Admin() {
       <aside className="admin-sidebar">
         <h3>{s.businessName}</h3>
         <p className="muted">VENUE ADMIN</p>
-        {["bookings", "activity", "settings", "email"].map((t) => (
+        {(me?.role === "staff"
+          ? ["bookings", "activity", "account"]
+          : ["bookings", "activity", "payments", "users", "settings", "email", "account"]
+        ).map((t) => (
           <button
             className={t === tab ? "active" : ""}
             key={t}
@@ -237,7 +248,7 @@ export default function Admin() {
               setError("");
             }}
           >
-            {t[0].toUpperCase() + t.slice(1)}
+            {t === "account" ? "My account" : t[0].toUpperCase() + t.slice(1)}
           </button>
         ))}
         <a href="/book" target="_blank" rel="noreferrer">
@@ -261,12 +272,21 @@ export default function Admin() {
                 ? "Bookings"
                 : tab === "activity"
                   ? "Activity log"
-                  : tab === "settings"
-                    ? "Venue settings"
-                    : "Email delivery"}
+                  : tab === "payments"
+                    ? "Payments"
+                    : tab === "users"
+                      ? "Users & access"
+                      : tab === "account"
+                        ? "My account"
+                        : tab === "settings"
+                          ? "Venue settings"
+                          : "Email delivery"}
             </h1>
           </div>
-          <span>Signed in as administrator</span>
+          <span>
+            Signed in as {me?.email || "administrator"}
+            {me?.role === "staff" ? " (staff)" : ""}
+          </span>
         </div>
         {error && (
           <p className="error" role="alert">
@@ -708,6 +728,16 @@ export default function Admin() {
           </form>
         )}
         {tab === "activity" && <ActivityPanel />}
+        {tab === "users" && me && <UsersPanel me={me} />}
+        {tab === "account" && me && <AccountPanel me={me} />}
+        {tab === "payments" && (
+          <PaymentsPanel
+            s={s}
+            onSaved={(paymentProvider, paymentMode) =>
+              setS({ ...s, paymentProvider, paymentMode })
+            }
+          />
+        )}
         {tab === "email" && (
           <section className="admin-panel">
             <h2>Booking email notifications</h2>

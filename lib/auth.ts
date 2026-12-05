@@ -2,24 +2,41 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { db } from "./db";
+import { checkAdminUser, getAdminUser } from "./admin-users";
 function secret() {
   const s = process.env.SESSION_SECRET;
   if (!s || s.length < 32)
     throw new Error("Set SESSION_SECRET to at least 32 characters");
   return new TextEncoder().encode(s);
 }
-export async function isAdmin() {
+export type AdminSession = {
+  email: string;
+  role: "admin" | "staff";
+  uid: number; // 0 = backup login from Hostinger environment variables
+};
+export async function currentAdmin(): Promise<AdminSession | null> {
   try {
     const t = (await cookies()).get("admin_session")?.value;
-    if (!t) return false;
+    if (!t) return null;
     const { payload } = await jwtVerify(t, secret(), {
       issuer: "golf-booking",
       audience: "admin",
     });
-    return payload.role === "admin";
+    if (payload.role !== "admin" && payload.role !== "staff") return null;
+    const uid = Number(payload.uid || 0);
+    // Database users: re-check they still exist and are active.
+    if (uid) {
+      const u = await getAdminUser(uid);
+      if (!u || !u.active) return null;
+      return { email: u.email, role: u.role, uid };
+    }
+    return { email: String(payload.sub || ""), role: "admin", uid: 0 };
   } catch {
-    return false;
+    return null;
   }
+}
+export async function isAdmin() {
+  return !!(await currentAdmin());
 }
 /** Trims whitespace and one pair of surrounding quotes pasted into a panel. */
 function envValue(name: string) {
@@ -28,10 +45,11 @@ function envValue(name: string) {
   return v;
 }
 export type SignInResult =
-  | { ok: true }
+  | { ok: true; session: AdminSession; via: "database" | "environment" }
   | {
       ok: false;
-      reason: "not_configured" | "wrong_email" | "wrong_password";
+      reason: "not_configured" | "wrong_email" | "wrong_password" | "disabled";
+      via?: "database" | "environment";
     };
 export async function signIn(
   email: string,
@@ -42,17 +60,49 @@ export async function signIn(
       createHash("sha256").update(a).digest(),
       createHash("sha256").update(b).digest(),
     );
-  const adminEmail = envValue("ADMIN_EMAIL").toLowerCase();
-  const adminPassword = envValue("ADMIN_PASSWORD");
-  if (!adminEmail || !adminPassword)
-    return { ok: false, reason: "not_configured" };
-  const emailOk = compare(email.trim().toLowerCase(), adminEmail);
-  const passwordOk =
-    compare(password, adminPassword) || compare(password.trim(), adminPassword);
-  if (!emailOk) return { ok: false, reason: "wrong_email" };
-  if (!passwordOk) return { ok: false, reason: "wrong_password" };
-  const token = await new SignJWT({ role: "admin" })
+  let result: SignInResult | null = null;
+  // 1) Admin users managed in Admin > Users.
+  const dbUser = await checkAdminUser(email, password).catch(() => null);
+  if (dbUser?.found && dbUser.ok && dbUser.user)
+    result = {
+      ok: true,
+      via: "database",
+      session: { email: dbUser.user.email, role: dbUser.user.role, uid: dbUser.user.id },
+    };
+  // 2) Backup login from the ADMIN_EMAIL / ADMIN_PASSWORD variables.
+  if (!result) {
+    const adminEmail = envValue("ADMIN_EMAIL").toLowerCase();
+    const adminPassword = envValue("ADMIN_PASSWORD");
+    const emailOk = !!adminEmail && compare(email.trim().toLowerCase(), adminEmail);
+    const passwordOk =
+      !!adminPassword &&
+      (compare(password, adminPassword) || compare(password.trim(), adminPassword));
+    if (emailOk && passwordOk)
+      result = {
+        ok: true,
+        via: "environment",
+        session: { email: adminEmail, role: "admin", uid: 0 },
+      };
+    else if (dbUser?.found)
+      result = {
+        ok: false,
+        via: "database",
+        reason: dbUser.reason === "disabled" ? "disabled" : "wrong_password",
+      };
+    else if (!adminEmail || !adminPassword)
+      result = { ok: false, reason: "not_configured" };
+    else
+      result = {
+        ok: false,
+        via: "environment",
+        reason: emailOk ? "wrong_password" : "wrong_email",
+      };
+  }
+  if (!result) return { ok: false, reason: "not_configured" };
+  if (!result.ok) return result;
+  const token = await new SignJWT({ role: result.session.role, uid: result.session.uid })
     .setProtectedHeader({ alg: "HS256" })
+    .setSubject(result.session.email)
     .setIssuer("golf-booking")
     .setAudience("admin")
     .setIssuedAt()
@@ -65,7 +115,7 @@ export async function signIn(
     path: "/",
     maxAge: 28800,
   });
-  return { ok: true };
+  return result;
 }
 export async function limit(key: string, max = 10) {
   const id = createHash("sha256").update(key).digest("hex");

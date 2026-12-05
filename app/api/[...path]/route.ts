@@ -7,19 +7,37 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "zod";
-import type { RowDataPacket } from "mysql2/promise";
+import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { db, settings } from "@/lib/db";
 import { hasDatabaseConfiguration } from "@/lib/database-config.mjs";
-import { settingsSchema } from "@/lib/config";
-import { isAdmin, limit, signIn } from "@/lib/auth";
+import { settingsSchema, type Settings } from "@/lib/config";
+import { currentAdmin, limit, signIn } from "@/lib/auth";
 import { queueMail, flushMail } from "@/lib/mail";
 import { logActivity, listActivity } from "@/lib/activity";
+import {
+  paymentsEnabled,
+  releaseExpiredHolds,
+  stripeCheckout,
+  stripeVerify,
+  paypalCheckout,
+  paypalCapture,
+  saveSecrets,
+  maskedSecrets,
+  ensurePaymentTables,
+} from "@/lib/payments";
+import {
+  listAdminUsers,
+  createAdminUser,
+  updateAdminUser,
+  deleteAdminUser,
+} from "@/lib/admin-users";
 import {
   validateDate,
   validateSlots,
   slotPrice,
   slotStart,
   timeLabel,
+  type Slot,
 } from "@/lib/slots";
 export const runtime = "nodejs";
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -45,13 +63,92 @@ const safeBooking = (b: RowDataPacket) => {
 };
 const reply = (data: unknown, status = 200) =>
   NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
+/** Releases the held tee times of a booking that is still awaiting payment. */
+async function releaseBooking(id: string, status: string) {
+  const c = await db().getConnection();
+  try {
+    await c.beginTransaction();
+    const [r] = await c.query<RowDataPacket[]>(
+      "SELECT status FROM bookings WHERE id=? FOR UPDATE",
+      [id],
+    );
+    if (r[0]?.status !== "pending_payment") {
+      await c.rollback();
+      return false;
+    }
+    await c.query("DELETE FROM reservations WHERE booking_id=?", [id]);
+    await c.query(
+      "UPDATE bookings SET status=?, payment_status='cancelled' WHERE id=?",
+      [status, id],
+    );
+    await c.commit();
+    return true;
+  } catch (e) {
+    await c.rollback();
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+/** Customer confirmation + admin notification for a confirmed booking. */
+async function queueBookingMails(
+  c: PoolConnection,
+  req: NextRequest,
+  s: Settings,
+  b: {
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    notes: string;
+    date: string;
+    slots: Slot[];
+    total: number;
+  },
+  token: string,
+  paidVia: "stripe" | "paypal" | null,
+) {
+  const url = `${process.env.APP_URL?.replace(/\/+$/, "") || req.nextUrl.origin}/manage-booking?token=${token}`;
+  const detail = b.slots
+    .map(
+      (x) =>
+        `${s.bays.find((y) => y.id === x.bayId)?.name}: ${timeLabel(x.minute)} – ${timeLabel(x.minute + 30)}`,
+    )
+    .join("\n");
+  const amount = new Intl.NumberFormat("en", {
+    style: "currency",
+    currency: s.currency,
+  }).format(b.total / 100);
+  const payLine = paidVia
+    ? `${amount} — paid online (${paidVia === "stripe" ? "card" : "PayPal"}).`
+    : `${amount} — pay at the venue.`;
+  await queueMail(
+    c,
+    b.id,
+    "confirmation",
+    b.email,
+    `${s.businessName} — Booking confirmed`,
+    `Hi ${b.name},\n\nYour booking is confirmed.\nReference: ${b.id}\nDate: ${b.date} (${s.timezone})\n${detail}\nTotal: ${payLine}\n\nManage or cancel your booking:\n${url}\n\n${s.address}\n${s.phone}\n${s.contactEmail}`,
+  );
+  const notifyTo = s.notificationEmail || s.contactEmail;
+  if (notifyTo && notifyTo !== "bookings@example.com")
+    await queueMail(
+      c,
+      b.id,
+      "admin",
+      notifyTo,
+      `${s.businessName} — New booking${paidVia ? " (paid)" : ""}`,
+      `${b.name}\n${b.email}\n${b.phone}\n${b.date}\n${detail}\nTotal: ${payLine}\nNotes: ${b.notes}\nReference: ${b.id}`,
+    );
+}
 async function handler(
   req: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
   try {
     const path = (await params).path.join("/");
-    const admin = await isAdmin();
+    const me = await currentAdmin();
+    const admin = !!me;
     if (req.method !== "GET") {
       const origin = req.headers.get("origin");
       if (origin) {
@@ -87,13 +184,15 @@ async function handler(
       if (!validateDate(date, s)) return reply({ reserved: [], closed: true });
       if (!hasDatabaseConfiguration())
         return reply({ reserved: [], preview: true });
+      if (paymentsEnabled(s)) await releaseExpiredHolds().catch(() => {});
       const [reserved] = await db().query<RowDataPacket[]>(
         "SELECT bay_id AS bayId,minute FROM reservations WHERE date=?",
         [date],
       );
       return reply({ reserved });
     }
-    if (path === "session" && req.method === "GET") return reply({ admin });
+    if (path === "session" && req.method === "GET")
+      return reply({ admin, me });
     if (path === "login" && req.method === "POST") {
       if (!(await limit("login-global", 100)))
         return reply(
@@ -114,15 +213,11 @@ async function handler(
         actor: b.email,
         action: result.ok ? "login_success" : "login_failed",
         details: result.ok
-          ? undefined
-          : {
-              reason: result.reason,
-              // Length only (never the password) to help spot .env issues.
-              configuredPasswordLength: (process.env.ADMIN_PASSWORD || "")
-                .length,
-              enteredPasswordLength: b.password.length,
-            },
+          ? { via: result.via, role: result.session.role }
+          : { reason: result.reason, checked: result.via || "none" },
       });
+      if (!result.ok && result.reason === "disabled")
+        return reply({ error: "This account has been disabled" }, 403);
       if (!result.ok && result.reason === "not_configured")
         return reply(
           { error: "Admin login is not configured on the server" },
@@ -154,6 +249,8 @@ async function handler(
         !(await limit("booking-global", 200))
       )
         return reply({ error: "Too many requests. Try again later." }, 429);
+      const pay = paymentsEnabled(s);
+      if (pay) await releaseExpiredHolds();
       const c = await db().getConnection();
       const id = randomUUID(),
         token = randomBytes(32).toString("hex");
@@ -161,7 +258,7 @@ async function handler(
       try {
         await c.beginTransaction();
         await c.query(
-          "INSERT INTO bookings(id,token_hash,date,name,email,phone,notes,slots,total,currency) VALUES(?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO bookings(id,token_hash,date,name,email,phone,notes,slots,total,currency,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
           [
             id,
             hash(token),
@@ -173,6 +270,7 @@ async function handler(
             JSON.stringify(b.slots),
             total,
             s.currency,
+            pay ? "pending_payment" : "confirmed",
           ],
         );
         for (const slot of [...b.slots].sort(
@@ -182,51 +280,8 @@ async function handler(
             "INSERT INTO reservations(date,bay_id,minute,booking_id) VALUES(?,?,?,?)",
             [b.date, slot.bayId, slot.minute, id],
           );
-        const url = `${process.env.APP_URL || req.nextUrl.origin}/manage-booking?token=${token}`;
-        const detail = b.slots
-          .map(
-            (x) =>
-              `${s.bays.find((y) => y.id === x.bayId)?.name}: ${timeLabel(x.minute)} – ${timeLabel(x.minute + 30)}`,
-          )
-          .join("\n");
-        await queueMail(
-          c,
-          id,
-          "confirmation",
-          b.email,
-          `${s.businessName} — Booking confirmed`,
-          `Hi ${b.name},\n\nYour booking is confirmed.\nReference: ${id}\nDate: ${b.date} (${s.timezone})\n${detail}\nTotal: ${new Intl.NumberFormat("en", { style: "currency", currency: s.currency }).format(total / 100)} — pay at the venue.\n\nManage or cancel your booking:\n${url}\n\n${s.address}\n${s.phone}\n${s.contactEmail}`,
-        );
-        const notifyTo = s.notificationEmail || s.contactEmail;
-        if (notifyTo && notifyTo !== "bookings@example.com")
-          await queueMail(
-            c,
-            id,
-            "admin",
-            notifyTo,
-            `${s.businessName} — New booking`,
-            `${b.name}\n${b.email}\n${b.phone}\n${b.date}\n${detail}\nNotes: ${b.notes}\nReference: ${id}`,
-          );
+        if (!pay) await queueBookingMails(c, req, s, { ...b, id, total }, token, null);
         await c.commit();
-        after(() => flushMail().then(() => {}));
-        await logActivity(req, {
-          actorType: "customer",
-          actor: b.email,
-          action: "booking_created",
-          target: id,
-          details: {
-            name: b.name,
-            phone: b.phone,
-            date: b.date,
-            slots: b.slots.length,
-            total: total / 100,
-            currency: s.currency,
-          },
-        });
-        return reply(
-          { id, token, total, currency: s.currency, emailQueued: true },
-          201,
-        );
       } catch (error) {
         await c.rollback();
         if ((error as { code?: string }).code === "ER_DUP_ENTRY")
@@ -241,6 +296,199 @@ async function handler(
       } finally {
         c.release();
       }
+      await logActivity(req, {
+        actorType: "customer",
+        actor: b.email,
+        action: pay ? "booking_started" : "booking_created",
+        target: id,
+        details: {
+          name: b.name,
+          phone: b.phone,
+          date: b.date,
+          slots: b.slots.length,
+          total: total / 100,
+          currency: s.currency,
+          ...(pay ? { payment: `${s.paymentProvider} (${s.paymentMode})` } : {}),
+        },
+      });
+      if (!pay) {
+        after(() => flushMail().then(() => {}));
+        return reply(
+          { id, token, total, currency: s.currency, emailQueued: true },
+          201,
+        );
+      }
+      // Online payment: create a checkout and send the customer to it.
+      const base = process.env.APP_URL?.replace(/\/+$/, "") || req.nextUrl.origin;
+      const description = `${s.businessName} — ${b.date} — ${b.slots.length} tee time${b.slots.length > 1 ? "s" : ""}`;
+      try {
+        const checkout =
+          s.paymentProvider === "stripe"
+            ? await stripeCheckout({
+                mode: s.paymentMode,
+                bookingId: id,
+                amount: total,
+                currency: s.currency,
+                email: b.email,
+                description,
+                successUrl: `${base}/book?payment=stripe&booking=${id}&session_id={CHECKOUT_SESSION_ID}`,
+                cancelUrl: `${base}/book?payment=cancelled&booking=${id}`,
+              })
+            : await paypalCheckout({
+                mode: s.paymentMode,
+                bookingId: id,
+                amount: total,
+                currency: s.currency,
+                description,
+                brand: s.businessName,
+                returnUrl: `${base}/book?payment=paypal&booking=${id}`,
+                cancelUrl: `${base}/book?payment=cancelled&booking=${id}`,
+              });
+        await db().query(
+          "UPDATE bookings SET payment_provider=?,payment_mode=?,payment_ref=?,payment_status='pending' WHERE id=?",
+          [s.paymentProvider, s.paymentMode, checkout.ref, id],
+        );
+        return reply({ id, paymentUrl: checkout.url }, 201);
+      } catch (e) {
+        await releaseBooking(id, "payment_failed");
+        await logActivity(req, {
+          actorType: "system",
+          action: "payment_setup_failed",
+          target: id,
+          details: { error: (e as Error).message },
+        });
+        console.error("[payments]", e);
+        return reply(
+          {
+            error:
+              "Online payment is unavailable right now. Please try again shortly or contact the venue.",
+          },
+          502,
+        );
+      }
+    }
+    if (path === "payments/confirm" && req.method === "POST") {
+      const p = z
+        .object({
+          booking: z.uuid(),
+          provider: z.enum(["stripe", "paypal"]),
+          ref: z.string().min(5).max(200),
+        })
+        .parse(await req.json());
+      const [rows] = await db().query<RowDataPacket[]>(
+        "SELECT * FROM bookings WHERE id=?",
+        [p.booking],
+      );
+      const bk = rows[0];
+      if (!bk || bk.payment_provider !== p.provider || bk.payment_ref !== p.ref)
+        return reply({ error: "Payment not found" }, 404);
+      if (bk.status === "confirmed")
+        return reply({ id: bk.id, total: bk.total, currency: bk.currency, paid: true, token: null });
+      const mode = bk.payment_mode === "live" ? "live" : "sandbox";
+      let v: { paid: boolean; bookingId: string; amount: number; currency: string };
+      try {
+        v =
+          p.provider === "stripe"
+            ? await stripeVerify(mode, p.ref)
+            : await paypalCapture(mode, p.ref);
+      } catch (e) {
+        console.error("[payments]", e);
+        return reply({ error: "Could not verify the payment. Please contact the venue." }, 502);
+      }
+      if (
+        !v.paid ||
+        v.bookingId !== bk.id ||
+        v.amount !== bk.total ||
+        v.currency.toUpperCase() !== String(bk.currency).toUpperCase()
+      ) {
+        await logActivity(req, {
+          actorType: "system",
+          action: "payment_not_verified",
+          target: bk.id,
+          details: { provider: p.provider, paid: v.paid, amount: v.amount / 100 },
+        });
+        return reply({ error: "Payment was not completed." }, 402);
+      }
+      const s = await settings();
+      const token = randomBytes(32).toString("hex");
+      const c = await db().getConnection();
+      try {
+        await c.beginTransaction();
+        const [locked] = await c.query<RowDataPacket[]>(
+          "SELECT status FROM bookings WHERE id=? FOR UPDATE",
+          [bk.id],
+        );
+        if (locked[0].status === "confirmed") {
+          await c.rollback();
+          return reply({ id: bk.id, total: bk.total, currency: bk.currency, paid: true, token: null });
+        }
+        const slots: Slot[] = parseJSON(bk.slots);
+        if (locked[0].status !== "pending_payment") {
+          // Hold expired before payment finished: try to re-reserve.
+          for (const slot of slots)
+            await c.query(
+              "INSERT INTO reservations(date,bay_id,minute,booking_id) VALUES(?,?,?,?)",
+              [bk.date, slot.bayId, slot.minute, bk.id],
+            );
+        }
+        await c.query(
+          "UPDATE bookings SET status='confirmed',payment_status='paid',paid_at=NOW(),token_hash=? WHERE id=?",
+          [hash(token), bk.id],
+        );
+        await queueBookingMails(
+          c,
+          req,
+          s,
+          { ...bk, slots, id: bk.id, total: bk.total } as never,
+          token,
+          p.provider,
+        );
+        await c.commit();
+      } catch (e) {
+        await c.rollback();
+        if ((e as { code?: string }).code === "ER_DUP_ENTRY") {
+          await db().query(
+            "UPDATE bookings SET status='paid_conflict',payment_status='paid' WHERE id=?",
+            [bk.id],
+          );
+          await logActivity(req, {
+            actorType: "system",
+            action: "paid_but_slot_taken",
+            target: bk.id,
+            details: { customer: bk.email, amount: bk.total / 100 },
+          });
+          return reply(
+            {
+              error:
+                "Your payment went through, but the tee time was taken while you were paying. The venue will contact you to rebook or refund.",
+            },
+            409,
+          );
+        }
+        throw e;
+      } finally {
+        c.release();
+      }
+      after(() => flushMail().then(() => {}));
+      await logActivity(req, {
+        actorType: "customer",
+        actor: bk.email,
+        action: "booking_paid",
+        target: bk.id,
+        details: { provider: `${p.provider} (${mode})`, amount: bk.total / 100, currency: bk.currency },
+      });
+      return reply({ id: bk.id, token, total: bk.total, currency: bk.currency, paid: true });
+    }
+    if (path === "payments/cancel" && req.method === "POST") {
+      const { booking } = z.object({ booking: z.uuid() }).parse(await req.json());
+      const released = await releaseBooking(booking, "cancelled_at_payment");
+      if (released)
+        await logActivity(req, {
+          actorType: "customer",
+          action: "payment_cancelled",
+          target: booking,
+        });
+      return reply({ ok: true });
     }
     if (path === "manage" && req.method === "GET") {
       const token = req.nextUrl.searchParams.get("token") || "";
@@ -411,7 +659,150 @@ async function handler(
       return reply(await flushMail());
     }
     if (path.startsWith("admin/")) {
-      if (!admin) return reply({ error: "Please sign in" }, 401);
+      if (!me) return reply({ error: "Please sign in" }, 401);
+      const adminOnly =
+        path.startsWith("admin/users") ||
+        path.startsWith("admin/payments") ||
+        path === "admin/settings";
+      if (adminOnly && me.role !== "admin")
+        return reply({ error: "Only admins can do this" }, 403);
+      if (path === "admin/users" && req.method === "GET")
+        return reply({ users: await listAdminUsers(), me });
+      if (path === "admin/users" && req.method === "POST") {
+        const u = z
+          .object({
+            email: z.email(),
+            name: z.string().trim().max(120).default(""),
+            password: z.string().min(8).max(200),
+            role: z.enum(["admin", "staff"]),
+          })
+          .parse(await req.json());
+        try {
+          await createAdminUser(u);
+        } catch (e) {
+          if ((e as { code?: string }).code === "ER_DUP_ENTRY")
+            return reply({ error: "A user with this email already exists" }, 409);
+          throw e;
+        }
+        await logActivity(req, {
+          actorType: "admin",
+          actor: me.email,
+          action: "user_created",
+          target: u.email,
+          details: { role: u.role },
+        });
+        return reply({ ok: true }, 201);
+      }
+      if (path === "admin/users/update" && req.method === "POST") {
+        const u = z
+          .object({
+            id: z.number().int().positive(),
+            name: z.string().trim().max(120).optional(),
+            role: z.enum(["admin", "staff"]).optional(),
+            active: z.boolean().optional(),
+            password: z.string().min(8).max(200).optional(),
+          })
+          .parse(await req.json());
+        if (u.id === me.uid && (u.active === false || u.role === "staff"))
+          return reply({ error: "You can't disable or downgrade your own account" }, 400);
+        await updateAdminUser(u.id, u);
+        await logActivity(req, {
+          actorType: "admin",
+          actor: me.email,
+          action: "user_updated",
+          target: String(u.id),
+          details: {
+            ...(u.role ? { role: u.role } : {}),
+            ...(u.active !== undefined ? { active: u.active } : {}),
+            ...(u.password ? { password: "changed" } : {}),
+            ...(u.name !== undefined ? { name: u.name } : {}),
+          },
+        });
+        return reply({ ok: true });
+      }
+      if (path === "admin/users/delete" && req.method === "POST") {
+        const { id } = z.object({ id: z.number().int().positive() }).parse(await req.json());
+        if (id === me.uid)
+          return reply({ error: "You can't delete your own account" }, 400);
+        await deleteAdminUser(id);
+        await logActivity(req, {
+          actorType: "admin",
+          actor: me.email,
+          action: "user_deleted",
+          target: String(id),
+        });
+        return reply({ ok: true });
+      }
+      if (path === "admin/account/password" && req.method === "POST") {
+        const { password } = z
+          .object({ password: z.string().min(8).max(200) })
+          .parse(await req.json());
+        if (!me.uid)
+          return reply(
+            {
+              error:
+                "You're signed in with the backup login from Hostinger. Create your own user in Users, or change ADMIN_PASSWORD in Hostinger.",
+            },
+            400,
+          );
+        await updateAdminUser(me.uid, { password });
+        await logActivity(req, {
+          actorType: "admin",
+          actor: me.email,
+          action: "password_changed",
+        });
+        return reply({ ok: true });
+      }
+      if (path === "admin/payments" && req.method === "GET") {
+        await ensurePaymentTables();
+        return reply({ keys: await maskedSecrets() });
+      }
+      if (path === "admin/payments" && req.method === "PUT") {
+        const keys = z
+          .object({
+            provider: z.enum(["none", "stripe", "paypal"]),
+            mode: z.enum(["sandbox", "live"]),
+            stripe: z.object({
+              sandbox: z.object({ secretKey: z.string().max(300).optional() }),
+              live: z.object({ secretKey: z.string().max(300).optional() }),
+            }),
+            paypal: z.object({
+              sandbox: z.object({
+                clientId: z.string().max(300).optional(),
+                secret: z.string().max(300).optional(),
+              }),
+              live: z.object({
+                clientId: z.string().max(300).optional(),
+                secret: z.string().max(300).optional(),
+              }),
+            }),
+          })
+          .parse(await req.json());
+        await saveSecrets({
+          stripe: keys.stripe as never,
+          paypal: keys.paypal as never,
+        });
+        const current = await settings();
+        await db().query(
+          "INSERT INTO settings(id,value) VALUES(1,?) ON DUPLICATE KEY UPDATE value=VALUES(value)",
+          [
+            JSON.stringify(
+              settingsSchema.parse({
+                ...current,
+                paymentProvider: keys.provider,
+                paymentMode: keys.mode,
+              }),
+            ),
+          ],
+        );
+        await logActivity(req, {
+          actorType: "admin",
+          actor: me.email,
+          action: "payments_updated",
+          details: { provider: keys.provider, mode: keys.mode },
+        });
+        return reply({ ok: true, keys: await maskedSecrets() });
+      }
       if (path === "admin/settings" && req.method === "PUT") {
         const s = settingsSchema.parse(await req.json());
         await db().query(

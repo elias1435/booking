@@ -320,10 +320,39 @@ export default function Booking() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{
     id: string;
-    token: string;
+    token: string | null;
     total: number;
     currency: string;
+    paid?: boolean;
   } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  // Returning from Stripe / PayPal checkout.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const payment = q.get("payment");
+    const booking = q.get("booking");
+    if (!payment || !booking) return;
+    const clean = () =>
+      window.history.replaceState(null, "", window.location.pathname + "#book");
+    if (payment === "cancelled") {
+      api("payments/cancel", "POST", { booking }).catch(() => {});
+      setError("Payment was cancelled. Your selected times were released.");
+      clean();
+      return;
+    }
+    const ref = payment === "stripe" ? q.get("session_id") : q.get("token");
+    if (!ref) return;
+    setConfirming(true);
+    api("payments/confirm", "POST", { booking, provider: payment, ref })
+      .then((d) => setResult(d))
+      .catch((e) => setError((e as Error).message))
+      .finally(() => {
+        setConfirming(false);
+        clean();
+        document.getElementById("book")?.scrollIntoView();
+      });
+  }, []);
+  const payOnline = s.paymentProvider === "stripe" || s.paymentProvider === "paypal";
   useEffect(() => {
     api("settings")
       .then((d) => {
@@ -349,6 +378,10 @@ export default function Booking() {
         website: f.get("website"),
         accepted: f.get("accepted") === "on",
       });
+      if (data.paymentUrl) {
+        window.location.href = data.paymentUrl;
+        return;
+      }
       setResult(data);
       setSelected([]);
     } catch (e) {
@@ -391,6 +424,11 @@ export default function Booking() {
             <a href="/manage-booking">{s.labels.manageEmail}</a>
           </p>
           {preview && <p className="notice">{s.labels.previewMessage}</p>}
+          {confirming && (
+            <p className="notice" role="status">
+              Confirming your payment…
+            </p>
+          )}
           {result ? (
             <div className="success" role="status">
               <span className="success-icon">✓</span>
@@ -400,14 +438,21 @@ export default function Booking() {
                 {s.labels.referenceLabel}: <strong>{result.id}</strong>
               </p>
               <p>
-                {money(result.total, result.currency)} · {s.labels.payAtVenue}
+                {money(result.total, result.currency)} ·{" "}
+                {result.paid ? "Paid online" : s.labels.payAtVenue}
               </p>
-              <a
-                className="button"
-                href={`/manage-booking?token=${result.token}`}
-              >
-                {s.labels.manageButton}
-              </a>
+              {result.token ? (
+                <a
+                  className="button"
+                  href={`/manage-booking?token=${result.token}`}
+                >
+                  {s.labels.manageButton}
+                </a>
+              ) : (
+                <p className="muted">
+                  Check your email for the link to manage this booking.
+                </p>
+              )}
               <button className="secondary" onClick={() => setResult(null)}>
                 {s.labels.anotherBooking}
               </button>
@@ -465,8 +510,10 @@ export default function Booking() {
                         <strong>{money(total, s.currency)}</strong>
                       </div>
                       <p className="muted">
-                        {s.labels.payAtVenue} · {selected.length * 30}{" "}
-                        {s.labels.minutesTotal}
+                        {payOnline
+                          ? `Pay online with ${s.paymentProvider === "stripe" ? "card" : "PayPal"}`
+                          : s.labels.payAtVenue}{" "}
+                        · {selected.length * 30} {s.labels.minutesTotal}
                       </p>
                     </>
                   ) : (
@@ -526,7 +573,11 @@ export default function Booking() {
                     className="full"
                     disabled={!selected.length || busy || preview}
                   >
-                    {busy ? s.labels.confirming : s.labels.submitBooking}
+                    {busy
+                      ? s.labels.confirming
+                      : payOnline
+                        ? `Continue to payment · ${money(total, s.currency)}`
+                        : s.labels.submitBooking}
                   </button>
                   <p className="full muted">{s.labels.emailNotice}</p>
                 </form>
