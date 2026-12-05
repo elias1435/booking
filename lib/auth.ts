@@ -21,19 +21,36 @@ export async function isAdmin() {
     return false;
   }
 }
-export async function signIn(email: string, password: string) {
+/** Trims whitespace and one pair of surrounding quotes pasted into a panel. */
+function envValue(name: string) {
+  let v = (process.env[name] || "").trim();
+  if (v.length >= 2 && /^(["']).*\1$/.test(v)) v = v.slice(1, -1);
+  return v;
+}
+export type SignInResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "not_configured" | "wrong_email" | "wrong_password";
+    };
+export async function signIn(
+  email: string,
+  password: string,
+): Promise<SignInResult> {
   const compare = (a: string, b: string) =>
     timingSafeEqual(
       createHash("sha256").update(a).digest(),
       createHash("sha256").update(b).digest(),
     );
-  if (
-    !process.env.ADMIN_PASSWORD ||
-    !process.env.ADMIN_EMAIL ||
-    !compare(email, process.env.ADMIN_EMAIL) ||
-    !compare(password, process.env.ADMIN_PASSWORD)
-  )
-    return false;
+  const adminEmail = envValue("ADMIN_EMAIL").toLowerCase();
+  const adminPassword = envValue("ADMIN_PASSWORD");
+  if (!adminEmail || !adminPassword)
+    return { ok: false, reason: "not_configured" };
+  const emailOk = compare(email.trim().toLowerCase(), adminEmail);
+  const passwordOk =
+    compare(password, adminPassword) || compare(password.trim(), adminPassword);
+  if (!emailOk) return { ok: false, reason: "wrong_email" };
+  if (!passwordOk) return { ok: false, reason: "wrong_password" };
   const token = await new SignJWT({ role: "admin" })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer("golf-booking")
@@ -48,7 +65,7 @@ export async function signIn(email: string, password: string) {
     path: "/",
     maxAge: 28800,
   });
-  return true;
+  return { ok: true };
 }
 export async function limit(key: string, max = 10) {
   const id = createHash("sha256").update(key).digest("hex");

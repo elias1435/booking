@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { defaults, type Settings } from "@/lib/config";
 import { api, money } from "@/lib/client";
 import { timeLabel, type Slot } from "@/lib/slots";
+import ActivityPanel from "./activity";
 type Booking = {
   id: string;
   date: string;
@@ -226,7 +227,7 @@ export default function Admin() {
       <aside className="admin-sidebar">
         <h3>{s.businessName}</h3>
         <p className="muted">VENUE ADMIN</p>
-        {["bookings", "settings", "email"].map((t) => (
+        {["bookings", "activity", "settings", "email"].map((t) => (
           <button
             className={t === tab ? "active" : ""}
             key={t}
@@ -258,9 +259,11 @@ export default function Admin() {
             <h1>
               {tab === "bookings"
                 ? "Bookings"
-                : tab === "settings"
-                  ? "Venue settings"
-                  : "Email delivery"}
+                : tab === "activity"
+                  ? "Activity log"
+                  : tab === "settings"
+                    ? "Venue settings"
+                    : "Email delivery"}
             </h1>
           </div>
           <span>Signed in as administrator</span>
@@ -704,6 +707,7 @@ export default function Admin() {
             </button>
           </form>
         )}
+        {tab === "activity" && <ActivityPanel />}
         {tab === "email" && (
           <section className="admin-panel">
             <h2>Booking email notifications</h2>

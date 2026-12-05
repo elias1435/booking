@@ -13,6 +13,7 @@ import { hasDatabaseConfiguration } from "@/lib/database-config.mjs";
 import { settingsSchema } from "@/lib/config";
 import { isAdmin, limit, signIn } from "@/lib/auth";
 import { queueMail, flushMail } from "@/lib/mail";
+import { logActivity, listActivity } from "@/lib/activity";
 import {
   validateDate,
   validateSlots,
@@ -107,12 +108,34 @@ async function handler(
           { error: "Too many login attempts. Try again in 15 minutes." },
           429,
         );
-      return (await signIn(b.email, b.password))
+      const result = await signIn(b.email, b.password);
+      await logActivity(req, {
+        actorType: "admin",
+        actor: b.email,
+        action: result.ok ? "login_success" : "login_failed",
+        details: result.ok
+          ? undefined
+          : {
+              reason: result.reason,
+              // Length only (never the password) to help spot .env issues.
+              configuredPasswordLength: (process.env.ADMIN_PASSWORD || "")
+                .length,
+              enteredPasswordLength: b.password.length,
+            },
+      });
+      if (!result.ok && result.reason === "not_configured")
+        return reply(
+          { error: "Admin login is not configured on the server" },
+          500,
+        );
+      return result.ok
         ? reply({ ok: true })
         : reply({ error: "Invalid email or password" }, 401);
     }
     if (path === "logout" && req.method === "POST") {
       (await cookies()).delete("admin_session");
+      if (admin)
+        await logActivity(req, { actorType: "admin", action: "logout" });
       return reply({ ok: true });
     }
     if (path === "bookings" && req.method === "POST") {
@@ -186,6 +209,20 @@ async function handler(
           );
         await c.commit();
         after(() => flushMail().then(() => {}));
+        await logActivity(req, {
+          actorType: "customer",
+          actor: b.email,
+          action: "booking_created",
+          target: id,
+          details: {
+            name: b.name,
+            phone: b.phone,
+            date: b.date,
+            slots: b.slots.length,
+            total: total / 100,
+            currency: s.currency,
+          },
+        });
         return reply(
           { id, token, total, currency: s.currency, emailQueued: true },
           201,
@@ -248,6 +285,11 @@ async function handler(
         }
         await c.commit();
         after(() => flushMail().then(() => {}));
+        await logActivity(req, {
+          actorType: "customer",
+          actor: email,
+          action: "manage_link_requested",
+        });
         return reply({ ok: true });
       } catch (e) {
         await c.rollback();
@@ -334,6 +376,16 @@ async function handler(
         );
         await c.commit();
         after(() => flushMail().then(() => {}));
+        await logActivity(req, {
+          actorType: "customer",
+          actor: booking.email,
+          action: change === "cancelled" ? "booking_cancelled" : "booking_rescheduled",
+          target: booking.id,
+          details:
+            change === "cancelled"
+              ? { date: booking.date }
+              : { from: booking.date, to: b.date, slots: b.slots?.length },
+        });
         return reply({ ok: true });
       } catch (e) {
         await c.rollback();
@@ -366,7 +418,23 @@ async function handler(
           "INSERT INTO settings(id,value) VALUES(1,?) ON DUPLICATE KEY UPDATE value=VALUES(value)",
           [JSON.stringify(s)],
         );
+        await logActivity(req, {
+          actorType: "admin",
+          action: "settings_updated",
+        });
         return reply({ ok: true });
+      }
+      if (path === "admin/activity" && req.method === "GET") {
+        const p = req.nextUrl.searchParams;
+        return reply({
+          activity: await listActivity({
+            actorType: p.get("type") || undefined,
+            q: p.get("q")?.slice(0, 100) || undefined,
+            from: p.get("from") || undefined,
+            to: p.get("to") || undefined,
+            limit: Number(p.get("limit")) || 300,
+          }),
+        });
       }
       if (path === "admin/bookings" && req.method === "GET") {
         const date = req.nextUrl.searchParams.get("date");
@@ -417,6 +485,12 @@ async function handler(
             );
           await c.commit();
           after(() => flushMail().then(() => {}));
+          await logActivity(req, {
+            actorType: "admin",
+            action: "booking_cancelled_by_admin",
+            target: id,
+            details: { customer: rows[0].email, date: rows[0].date },
+          });
           return reply({ ok: true });
         } catch (e) {
           await c.rollback();
