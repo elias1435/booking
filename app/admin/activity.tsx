@@ -24,6 +24,15 @@ const labels: Record<string, string> = {
   booking_rescheduled: "Rescheduled booking",
   booking_cancelled_by_admin: "Cancelled booking (admin)",
   manage_link_requested: "Requested manage link",
+  booking_extended: "Extended session",
+  booking_started: "Started booking (awaiting payment)",
+  booking_paid: "Paid booking",
+  payment_cancelled: "Cancelled at payment",
+  sms_not_delivered: "Text message not delivered",
+  user_created: "Added user",
+  user_updated: "Updated user",
+  user_deleted: "Deleted user",
+  password_changed: "Changed password",
 };
 
 function detailText(d: string | null) {

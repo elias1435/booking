@@ -54,6 +54,26 @@ export async function settings(): Promise<Settings> {
   };
   for (const [key, old] of Object.entries(legacy))
     if (key in stored && old.includes(stored[key])) delete stored[key];
+  // Old pricing defaults ($45 / $30 happy hour 10–14) → new Luxe pricing.
+  if (stored.hourlyRate === 45 && stored.happyHourlyRate === 30) {
+    delete stored.hourlyRate;
+    delete stored.happyHourlyRate;
+    delete stored.happyStart;
+    delete stored.happyEnd;
+  }
+  // Old 6-bay template → Luxe layout (bays 1–3 private, 4–5 open space).
+  if (
+    Array.isArray(stored.bays) &&
+    stored.bays.length === 6 &&
+    stored.bays[5]?.rightHandOnly === true &&
+    stored.bays[0]?.type === "private" &&
+    stored.bays[1]?.type === "open"
+  )
+    delete stored.bays;
+  if (Array.isArray(stored.policies))
+    stored.policies = stored.policies.filter(
+      (p: { title?: string }) => p?.title !== "Bay 6",
+    );
   return settingsSchema.parse({
     ...defaults,
     ...stored,

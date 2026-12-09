@@ -22,6 +22,7 @@ type Booking = {
 export default function Admin() {
   const [auth, setAuth] = useState<boolean | null>(null);
   const [me, setMe] = useState<{ email: string; role: string; uid: number } | null>(null);
+  const [features, setFeatures] = useState({ payments: false, smsConfigured: false });
   const [tab, setTab] = useState("bookings");
   const [s, setS] = useState<Settings>(defaults);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -55,6 +56,7 @@ export default function Admin() {
       .then((d) => {
         setAuth(d.admin);
         setMe(d.me);
+        if (d.features) setFeatures(d.features);
       })
       .catch((e) => {
         setAuth(false);
@@ -76,6 +78,7 @@ export default function Admin() {
       });
       const d = await api("session");
       setMe(d.me);
+      if (d.features) setFeatures(d.features);
       setAuth(d.admin);
     } catch (e) {
       setError((e as Error).message);
@@ -225,6 +228,9 @@ export default function Admin() {
             "address",
             "hours",
             "notificationEmail",
+            "posterUrl",
+            "foodMenu",
+            "smsAdminPhone",
           ].includes(key)
         }
       />
@@ -237,7 +243,15 @@ export default function Admin() {
         <p className="muted">VENUE ADMIN</p>
         {(me?.role === "staff"
           ? ["bookings", "activity", "account"]
-          : ["bookings", "activity", "payments", "users", "settings", "email", "account"]
+          : [
+              "bookings",
+              "activity",
+              ...(features.payments ? ["payments"] : []),
+              "users",
+              "settings",
+              "email",
+              "account",
+            ]
         ).map((t) => (
           <button
             className={t === tab ? "active" : ""}
@@ -285,7 +299,7 @@ export default function Admin() {
           </div>
           <span>
             Signed in as {me?.email || "administrator"}
-            {me?.role === "staff" ? " (staff)" : ""}
+            {me?.role === "staff" ? " (management)" : ""}
           </span>
         </div>
         {error && (
@@ -460,6 +474,26 @@ export default function Admin() {
                 {field("primaryColor", "Accent / button color", "color")}
                 {field("logoUrl", "Logo image URL or /path")}
                 {field("heroUrl", "Hero background URL or /path")}
+                {field("posterUrl", "Home page poster image URL or /path")}
+                <label className="full">
+                  Food &amp; drinks menu (Pricing page). Lines starting with # are
+                  headings; &quot;Item | $9&quot; adds a priced item; other lines are text.
+                  <textarea
+                    rows={8}
+                    value={s.foodMenu}
+                    onChange={(e) => update("foodMenu", e.target.value)}
+                  />
+                </label>
+                <label className="checkbox full">
+                  <input
+                    type="checkbox"
+                    checked={s.smsEnabled}
+                    onChange={(e) => update("smsEnabled", e.target.checked)}
+                  />
+                  Text (SMS) notifications to customers and admin
+                  {!features.smsConfigured && " — add FLOWROUTE_ACCESS_KEY, FLOWROUTE_SECRET_KEY and FLOWROUTE_FROM in Hostinger first"}
+                </label>
+                {field("smsAdminPhone", "Admin mobile for SMS alerts (e.g. 403-555-0100)", "tel")}
                 {field("heading", "Booking heading")}
                 <label className="full">
                   Introduction
@@ -551,10 +585,12 @@ export default function Admin() {
                     onChange={(e) => update("hours", e.target.value as never)}
                   />
                 </label>
-                {field("hourlyRate", "Standard hourly rate", "number")}
-                {field("happyHourlyRate", "Happy hour hourly rate", "number")}
-                {field("happyStart", "Happy hour starts (0–23)", "number")}
-                {field("happyEnd", "Happy hour ends (0–24)", "number")}
+                {field("privateHourlyRate", "Private room hourly rate (per bay)", "number")}
+                {field("hourlyRate", "Open space hourly rate (per bay)", "number")}
+                {field("happyHourlyRate", "Special / happy hour rate (all bays)", "number")}
+                {field("happyStart", "Special rate starts (hour, 0–23)", "number")}
+                {field("happyEnd", "Special rate ends Mon–Thu (hour)", "number")}
+                {field("happyWeekendEnd", "Special rate ends Fri–Sun (hour, 0 = none)", "number")}
                 {field(
                   "cancellationHours",
                   "Cancellation notice (hours)",

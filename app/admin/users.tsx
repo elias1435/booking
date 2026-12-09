@@ -94,7 +94,7 @@ export default function UsersPanel({ me }: { me: Me }) {
             Access
             <select name="role" defaultValue="staff">
               <option value="admin">Admin — full access</option>
-              <option value="staff">Staff — bookings &amp; activity only</option>
+              <option value="staff">Management — bookings &amp; activity only</option>
             </select>
           </label>
           <div className="full">
@@ -134,7 +134,7 @@ export default function UsersPanel({ me }: { me: Me }) {
                         }
                       >
                         <option value="admin">Admin</option>
-                        <option value="staff">Staff</option>
+                        <option value="staff">Management</option>
                       </select>
                     </td>
                     <td>
@@ -245,7 +245,7 @@ export function AccountPanel({ me }: { me: Me }) {
     <section className="admin-panel">
       <h2>My account</h2>
       <p>
-        Signed in as <strong>{me.email}</strong> · {me.role === "admin" ? "Admin" : "Staff"}
+        Signed in as <strong>{me.email}</strong> · {me.role === "admin" ? "Admin" : "Management"}
         {!me.uid && " (backup login from Hostinger)"}
       </p>
       {error && <p className="error" role="alert">{error}</p>}

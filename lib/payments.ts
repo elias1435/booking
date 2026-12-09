@@ -243,5 +243,7 @@ export async function releaseExpiredHolds() {
     "UPDATE bookings SET status='expired', payment_status='expired' WHERE status='pending_payment' AND created_at < NOW() - INTERVAL 35 MINUTE",
   );
 }
+/** Online payment is ready but stays off until PAYMENTS_ENABLED=true. */
 export const paymentsEnabled = (s: Settings) =>
-  s.paymentProvider === "stripe" || s.paymentProvider === "paypal";
+  process.env.PAYMENTS_ENABLED === "true" &&
+  (s.paymentProvider === "stripe" || s.paymentProvider === "paypal");

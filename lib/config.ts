@@ -36,7 +36,15 @@ export const settingsSchema = z
     happyStart: z.number().int().min(0).max(23),
     happyEnd: z.number().int().min(0).max(24),
     hourlyRate: z.number().min(0).max(10000),
+    privateHourlyRate: z.number().min(0).max(10000).default(50),
     happyHourlyRate: z.number().min(0).max(10000),
+    happyWeekendEnd: z.number().int().min(0).max(24).default(11),
+    posterUrl: z
+      .union([z.literal(""), z.url(), z.string().regex(/^\/\S*$/)])
+      .default(""),
+    foodMenu: z.string().max(10000).default(""),
+    smsEnabled: z.boolean().default(false),
+    smsAdminPhone: z.string().max(30).default(""),
     closedDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(366),
     bays: z
       .array(
@@ -91,16 +99,24 @@ export const defaults: Settings = {
   openHour: 10,
   closeHour: 22,
   weekendCloseHour: 24,
-  happyStart: 10,
-  happyEnd: 14,
-  hourlyRate: 45,
-  happyHourlyRate: 30,
+  happyStart: 9,
+  happyEnd: 17,
+  happyWeekendEnd: 11,
+  hourlyRate: 40,
+  privateHourlyRate: 50,
+  happyHourlyRate: 35,
+  posterUrl: "https://luxegolflethbridge.ca/img/Luxe_4th_anniversary_poster.png",
+  foodMenu:
+    "# Food\nBites and comfort food served right to your bay — ask our team for today's menu.\n# Drinks\nLocal craft beers, wine, cocktails and soft drinks.",
+  smsEnabled: false,
+  smsAdminPhone: "",
   closedDates: [],
-  bays: Array.from({ length: 6 }, (_, i) => ({
+  // Private room: bays 1–3. Open space: bays 4–5.
+  bays: Array.from({ length: 5 }, (_, i) => ({
     id: i + 1,
     name: `Bay ${String(i + 1).padStart(2, "0")}`,
-    type: [0, 3, 4].includes(i) ? "private" : "open",
-    rightHandOnly: i === 5,
+    type: i < 3 ? "private" : "open",
+    rightHandOnly: false,
     active: true,
   })),
   policies: [
@@ -116,6 +132,5 @@ export const defaults: Settings = {
       title: "Play responsibly",
       body: "Guests are responsible for safe use of the facility.",
     },
-    { title: "Bay 6", body: "Right-handed use only." },
   ],
 };

@@ -28,12 +28,30 @@ export function slotStart(date: string, minute: number, s: Settings) {
     { zone: s.timezone },
   );
 }
-export function slotPrice(minute: number, s: Settings) {
-  return Math.round(
-    (minute >= s.happyStart * 60 && minute < s.happyEnd * 60
-      ? s.happyHourlyRate
-      : s.hourlyRate) * 50,
-  );
+/**
+ * Discount ("happy hour") window: Monday–Thursday happyStart–happyEnd,
+ * Friday–Sunday happyStart–happyWeekendEnd.
+ */
+export function isHappy(date: string, minute: number, s: Settings) {
+  const weekday = DateTime.fromISO(date, { zone: s.timezone }).weekday;
+  const end = weekday >= 5 ? (s.happyWeekendEnd ?? 0) : s.happyEnd;
+  return minute >= s.happyStart * 60 && minute < end * 60;
+}
+/** Hourly rate for a bay at a time: private rooms and open space differ. */
+export function hourlyRateFor(
+  slot: Slot,
+  date: string,
+  s: Settings,
+): number {
+  if (isHappy(date, slot.minute, s)) return s.happyHourlyRate;
+  const bay = s.bays.find((b) => b.id === slot.bayId);
+  return bay?.type === "private"
+    ? (s.privateHourlyRate ?? s.hourlyRate)
+    : s.hourlyRate;
+}
+/** Price of one 30-minute tee time, in cents. */
+export function slotPrice(slot: Slot, date: string, s: Settings) {
+  return Math.round(hourlyRateFor(slot, date, s) * 50);
 }
 export function validateSlots(date: string, slots: Slot[], s: Settings) {
   return (

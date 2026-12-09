@@ -4,6 +4,7 @@ import { DateTime } from "luxon";
 import { defaults, type Settings } from "@/lib/config";
 import {
   slotPrice,
+  isHappy,
   timeLabel,
   localNow,
   slotStart,
@@ -12,31 +13,11 @@ import {
 } from "@/lib/slots";
 import { api, money } from "@/lib/client";
 import { siteTheme } from "@/lib/customization";
+import { SiteNav, navLinks } from "./site";
 export function SiteHeader({ s }: { s: Settings }) {
   return (
     <>
-      <header className="site-header">
-        <a className="brand" href="/">
-          {s.logoUrl ? (
-            <img src={s.logoUrl} alt={s.businessName} />
-          ) : (
-            <>
-              <span className="brand-mark">{s.labels.brandMark}</span>
-              <span>
-                {s.businessName}
-                <small>{s.labels.tagline}</small>
-              </span>
-            </>
-          )}
-        </a>
-        <nav>
-          <a href="/#rates">{s.labels.rateLink}</a>
-          <a href="#contact">{s.labels.contactLink}</a>
-          <a className="button" href="/book#book">
-            {s.labels.bookButton}
-          </a>
-        </nav>
-      </header>
+      <SiteNav s={s} active="/book" />
       <div
         className="hero"
         style={{
@@ -53,7 +34,7 @@ export function SiteHeader({ s }: { s: Settings }) {
 }
 export function SiteFooter({ s }: { s: Settings }) {
   return (
-    <footer id="contact">
+    <footer>
       <div>
         <h3>{s.businessName}</h3>
         {s.address && (
@@ -80,9 +61,12 @@ export function SiteFooter({ s }: { s: Settings }) {
       )}
       <div>
         <h3>{s.labels.menuTitle}</h3>
-        <a href="/book">{s.labels.bookingLink}</a>
+        {navLinks.map((l) => (
+          <a key={l.href} href={l.href}>
+            {l.label}
+          </a>
+        ))}
         <a href="/manage-booking">{s.labels.manageLink}</a>
-        <a href="/admin">{s.labels.adminLink}</a>
       </div>
       <p className="copyright">
         © {new Date().getFullYear()} {s.businessName}
@@ -267,16 +251,15 @@ export function SlotPicker({
                         const chosen = selected.some(
                           (x) => x.bayId === b.id && x.minute === minute,
                         );
-                        const happy =
-                          minute >= s.happyStart * 60 &&
-                          minute < s.happyEnd * 60;
+                        const happy = isHappy(date, minute, s);
+                        const price = slotPrice({ bayId: b.id, minute }, date, s);
                         return (
                           <button
                             type="button"
                             key={minute}
                             disabled={loading || !!error || booked || past}
                             aria-pressed={chosen}
-                            aria-label={`${b.name}, ${timeLabel(minute)}, ${booked ? s.labels.bookedLabel : past ? s.labels.closedLabel : money(slotPrice(minute, s), s.currency)}`}
+                            aria-label={`${b.name}, ${timeLabel(minute)}, ${booked ? s.labels.bookedLabel : past ? s.labels.closedLabel : money(price, s.currency)}`}
                             className={`slot ${chosen ? "selected" : booked ? "booked" : past ? "closed" : happy ? "happy" : "available"}`}
                             onClick={() =>
                               setSelected(
@@ -295,7 +278,7 @@ export function SlotPicker({
                                 ? s.labels.bookedLabel
                                 : past
                                   ? s.labels.closedLabel
-                                  : `${money(slotPrice(minute, s), s.currency)}${happy ? " HH" : ""}`}
+                                  : `${money(price, s.currency)}${happy ? " HH" : ""}`}
                             </span>
                           </button>
                         );
@@ -390,7 +373,7 @@ export default function Booking() {
       setBusy(false);
     }
   }
-  const total = selected.reduce((sum, x) => sum + slotPrice(x.minute, s), 0);
+  const total = selected.reduce((sum, x) => sum + slotPrice(x, date, s), 0);
   return (
     <div className="public-site" style={siteTheme(s)}>
       <SiteHeader s={s} />
@@ -491,7 +474,7 @@ export default function Booking() {
                                 {timeLabel(x.minute + 30)}
                               </span>
                               <span>
-                                {money(slotPrice(x.minute, s), s.currency)}{" "}
+                                {money(slotPrice(x, date, s), s.currency)}{" "}
                                 <button
                                   aria-label={`Remove ${timeLabel(x.minute)}`}
                                   className="remove"

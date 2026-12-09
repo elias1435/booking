@@ -5,6 +5,7 @@ import { api, money } from "@/lib/client";
 import { siteTheme } from "@/lib/customization";
 import { timeLabel, localNow, type Slot } from "@/lib/slots";
 import { SiteFooter, SlotPicker } from "../booking";
+import { SiteNav } from "../site";
 type Booking = {
   id: string;
   name: string;
@@ -26,6 +27,28 @@ export default function Manage() {
   const [date, setDate] = useState(localNow(defaults).toISODate()!);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [extendMinutes, setExtendMinutes] = useState(60);
+  const [extendBay, setExtendBay] = useState(0);
+  async function extend() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await api("manage/extend", "POST", {
+        token,
+        minutes: extendMinutes,
+        ...(extendBay ? { bayId: extendBay } : {}),
+      });
+      setMessage(
+        `Done — your session is extended by ${extendMinutes} minutes. We've emailed you the updated times.`,
+      );
+      await load(token);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function load(t: string) {
     try {
       const d = await api(`manage?token=${encodeURIComponent(t)}`);
@@ -84,6 +107,7 @@ export default function Manage() {
   }
   return (
     <div className="public-site" style={siteTheme(s)}>
+      <SiteNav s={s} alwaysSolid />
       <main className="manage-page">
         <a href="/book">{s.labels.backToBooking}</a>
         <h1 style={{ marginTop: 24 }}>{s.labels.manageHeading}</h1>
@@ -181,6 +205,48 @@ export default function Manage() {
                 </div>
               )}
             </section>
+            {b.status === "confirmed" && (
+              <section className="card extend-card">
+                <h2>Extend your session</h2>
+                <p className="muted">
+                  Having fun? Add more time right after your current session —
+                  if the bay is free, it&apos;s yours. Pay the difference at the venue.
+                </p>
+                <div className="extend-controls">
+                  <label>
+                    Add
+                    <select
+                      value={extendMinutes}
+                      onChange={(e) => setExtendMinutes(Number(e.target.value))}
+                    >
+                      <option value={30}>30 minutes</option>
+                      <option value={60}>1 hour</option>
+                      <option value={90}>1.5 hours</option>
+                      <option value={120}>2 hours</option>
+                    </select>
+                  </label>
+                  {new Set(b.slots.map((x) => x.bayId)).size > 1 && (
+                    <label>
+                      Bay
+                      <select
+                        value={extendBay}
+                        onChange={(e) => setExtendBay(Number(e.target.value))}
+                      >
+                        <option value={0}>All my bays</option>
+                        {[...new Set(b.slots.map((x) => x.bayId))].map((id) => (
+                          <option key={id} value={id}>
+                            {s.bays.find((y) => y.id === id)?.name || `Bay ${id}`}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <button disabled={busy} onClick={extend}>
+                    {busy ? s.labels.saving : "Extend session"}
+                  </button>
+                </div>
+              </section>
+            )}
             {editing && (
               <section>
                 <h2>{s.labels.newTimesHeading}</h2>

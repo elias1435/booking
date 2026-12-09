@@ -14,6 +14,7 @@ import { settingsSchema, type Settings } from "@/lib/config";
 import { currentAdmin, limit, signIn } from "@/lib/auth";
 import { queueMail, flushMail } from "@/lib/mail";
 import { logActivity, listActivity } from "@/lib/activity";
+import { notifyBySms, smsConfigured } from "@/lib/sms";
 import {
   paymentsEnabled,
   releaseExpiredHolds,
@@ -63,6 +64,25 @@ const safeBooking = (b: RowDataPacket) => {
 };
 const reply = (data: unknown, status = 200) =>
   NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
+/** Settings without admin-only contact details, for public pages. */
+function publicSettings(s: Settings): Settings {
+  return { ...s, notificationEmail: "", smsAdminPhone: "" };
+}
+/** "Bay 01 7:00 PM–8:00 PM, Bay 02 …" — one range per bay. */
+function slotSummary(s: Settings, slots: Slot[]) {
+  const byBay = new Map<number, number[]>();
+  for (const x of slots) byBay.set(x.bayId, [...(byBay.get(x.bayId) || []), x.minute]);
+  return [...byBay.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([bay, mins]) => {
+      const name = s.bays.find((b) => b.id === bay)?.name || `Bay ${bay}`;
+      return `${name} ${timeLabel(Math.min(...mins))}–${timeLabel(Math.max(...mins) + 30)}`;
+    })
+    .join(", ");
+}
+const appBase = (req: NextRequest) =>
+  process.env.APP_URL?.replace(/\/+$/, "") || req.nextUrl.origin;
+
 /** Releases the held tee times of a booking that is still awaiting payment. */
 async function releaseBooking(id: string, status: string) {
   const c = await db().getConnection();
@@ -175,7 +195,7 @@ async function handler(
     }
     if (path === "settings" && req.method === "GET")
       return reply({
-        settings: await settings(),
+        settings: admin ? await settings() : publicSettings(await settings()),
         databaseReady: hasDatabaseConfiguration(),
       });
     if (path === "availability" && req.method === "GET") {
@@ -192,7 +212,28 @@ async function handler(
       return reply({ reserved });
     }
     if (path === "session" && req.method === "GET")
-      return reply({ admin, me });
+      return reply({
+        admin,
+        me,
+        features: {
+          // Online payment is built but hidden until the client asks for it.
+          payments: process.env.PAYMENTS_ENABLED === "true",
+          smsConfigured: smsConfigured(),
+        },
+      });
+    if (path === "sms/dlr" && req.method === "POST") {
+      // Flowroute delivery receipt.
+      const body = await req.json().catch(() => ({}));
+      const a = body?.data?.attributes || {};
+      if (a.status && !/deliver/i.test(String(a.status)))
+        await logActivity(req, {
+          actorType: "system",
+          action: "sms_not_delivered",
+          target: String(a.to || ""),
+          details: { status: a.status, reason: a.status_desc || a.message || "" },
+        });
+      return reply({ ok: true });
+    }
     if (path === "login" && req.method === "POST") {
       if (!(await limit("login-global", 100)))
         return reply(
@@ -254,7 +295,7 @@ async function handler(
       const c = await db().getConnection();
       const id = randomUUID(),
         token = randomBytes(32).toString("hex");
-      const total = b.slots.reduce((sum, x) => sum + slotPrice(x.minute, s), 0);
+      const total = b.slots.reduce((sum, x) => sum + slotPrice(x, b.date, s), 0);
       try {
         await c.beginTransaction();
         await c.query(
@@ -313,6 +354,14 @@ async function handler(
       });
       if (!pay) {
         after(() => flushMail().then(() => {}));
+        after(() =>
+          notifyBySms(
+            s,
+            b.phone,
+            `${s.businessName}: your booking is confirmed for ${b.date}, ${slotSummary(s, b.slots)}. Ref ${id.slice(0, 8)}. Manage or extend: ${appBase(req)}/manage-booking?token=${token}`,
+            `New booking: ${b.name} (${b.phone}) ${b.date}, ${slotSummary(s, b.slots)}.`,
+          ),
+        );
         return reply(
           { id, token, total, currency: s.currency, emailQueued: true },
           201,
@@ -470,6 +519,14 @@ async function handler(
         c.release();
       }
       after(() => flushMail().then(() => {}));
+      after(() =>
+        notifyBySms(
+          s,
+          bk.phone,
+          `${s.businessName}: your booking is confirmed for ${bk.date}, ${slotSummary(s, parseJSON(bk.slots))}. Ref ${String(bk.id).slice(0, 8)}. Manage or extend: ${appBase(req)}/manage-booking?token=${token}`,
+          `New paid booking: ${bk.name} (${bk.phone}) ${bk.date}, ${slotSummary(s, parseJSON(bk.slots))}.`,
+        ),
+      );
       await logActivity(req, {
         actorType: "customer",
         actor: bk.email,
@@ -499,7 +556,10 @@ async function handler(
         [hash(token)],
       );
       return rows.length
-        ? reply({ booking: safeBooking(rows[0]), settings: await settings() })
+        ? reply({
+            booking: safeBooking(rows[0]),
+            settings: publicSettings(await settings()),
+          })
         : reply({ error: "Booking not found" }, 404);
     }
     if (path === "manage/request" && req.method === "POST") {
@@ -602,7 +662,7 @@ async function handler(
               [b.date, x.bayId, x.minute, booking.id],
             );
           const total = b.slots.reduce(
-            (sum, x) => sum + slotPrice(x.minute, s),
+            (sum, x) => sum + slotPrice(x, b.date!, s),
             0,
           );
           await c.query(
@@ -624,6 +684,18 @@ async function handler(
         );
         await c.commit();
         after(() => flushMail().then(() => {}));
+        after(() =>
+          notifyBySms(
+            s,
+            booking.phone,
+            change === "cancelled"
+              ? `${s.businessName}: your booking on ${booking.date} has been cancelled.`
+              : `${s.businessName}: your booking is now ${b.date}, ${slotSummary(s, b.slots || [])}.`,
+            change === "cancelled"
+              ? `Booking cancelled by customer: ${booking.name} (${booking.phone}) ${booking.date}.`
+              : `Booking rescheduled: ${booking.name} (${booking.phone}) ${booking.date} → ${b.date}, ${slotSummary(s, b.slots || [])}.`,
+          ),
+        );
         await logActivity(req, {
           actorType: "customer",
           actor: booking.email,
@@ -646,6 +718,123 @@ async function handler(
       } finally {
         c.release();
       }
+    }
+    if (path === "manage/extend" && req.method === "POST") {
+      const b = z
+        .object({
+          token: z.string().regex(/^[a-f0-9]{64}$/),
+          minutes: z.union([z.literal(30), z.literal(60), z.literal(90), z.literal(120)]),
+          bayId: z.number().int().positive().optional(),
+        })
+        .parse(await req.json());
+      const s = await settings();
+      const c = await db().getConnection();
+      let booking: RowDataPacket | undefined;
+      let added: Slot[] = [];
+      let newSlots: Slot[] = [];
+      let total = 0;
+      try {
+        await c.beginTransaction();
+        const [rows] = await c.query<RowDataPacket[]>(
+          "SELECT * FROM bookings WHERE token_hash=? FOR UPDATE",
+          [hash(b.token)],
+        );
+        booking = rows[0];
+        if (!booking || booking.status !== "confirmed") {
+          await c.rollback();
+          return reply({ error: "Active booking not found" }, 404);
+        }
+        const current: Slot[] = parseJSON(booking.slots);
+        const bays = [...new Set(current.map((x) => x.bayId))].filter(
+          (id) => !b.bayId || id === b.bayId,
+        );
+        if (!bays.length) {
+          await c.rollback();
+          return reply({ error: "That bay is not part of this booking" }, 400);
+        }
+        // Add time right after the end of each bay's session.
+        for (const bay of bays) {
+          const end = Math.max(
+            ...current.filter((x) => x.bayId === bay).map((x) => x.minute),
+          );
+          for (let m = end + 30; m <= end + b.minutes; m += 30)
+            added.push({ bayId: bay, minute: m });
+        }
+        if (!validateSlots(booking.date, added, s)) {
+          await c.rollback();
+          return reply(
+            {
+              error:
+                "We can't extend past closing time or into a time that has already passed.",
+            },
+            400,
+          );
+        }
+        for (const x of added)
+          await c.query(
+            "INSERT INTO reservations(date,bay_id,minute,booking_id) VALUES(?,?,?,?)",
+            [booking.date, x.bayId, x.minute, booking.id],
+          );
+        newSlots = [...current, ...added].sort(
+          (a, b) => a.bayId - b.bayId || a.minute - b.minute,
+        );
+        total = newSlots.reduce((sum, x) => sum + slotPrice(x, booking!.date, s), 0);
+        await c.query("UPDATE bookings SET slots=?,total=? WHERE id=?", [
+          JSON.stringify(newSlots),
+          total,
+          booking.id,
+        ]);
+        await queueMail(
+          c,
+          booking.id,
+          "extended",
+          booking.email,
+          `${s.businessName} — Session extended`,
+          `Hi ${booking.name},\n\nYour session on ${booking.date} has been extended by ${b.minutes} minutes.\n${slotSummary(s, newSlots)}\nNew total: ${new Intl.NumberFormat("en", { style: "currency", currency: s.currency }).format(total / 100)} — pay at the venue.\n\n${s.address}\n${s.phone}`,
+        );
+        const notifyTo = s.notificationEmail || s.contactEmail;
+        if (notifyTo)
+          await queueMail(
+            c,
+            booking.id,
+            "admin",
+            notifyTo,
+            `${s.businessName} — Session extended`,
+            `${booking.name} (${booking.phone}) extended ${b.minutes} min on ${booking.date}.\n${slotSummary(s, newSlots)}\nReference: ${booking.id}`,
+          );
+        await c.commit();
+      } catch (e) {
+        await c.rollback();
+        if ((e as { code?: string }).code === "ER_DUP_ENTRY")
+          return reply(
+            {
+              error:
+                "Sorry, the bay is already booked right after your session. Try a shorter extension or contact us.",
+            },
+            409,
+          );
+        throw e;
+      } finally {
+        c.release();
+      }
+      const bk = booking!;
+      after(() => flushMail().then(() => {}));
+      after(() =>
+        notifyBySms(
+          s,
+          bk.phone,
+          `${s.businessName}: your session on ${bk.date} is extended by ${b.minutes} min — ${slotSummary(s, newSlots)}.`,
+          `Session extended: ${bk.name} (${bk.phone}) +${b.minutes} min on ${bk.date}.`,
+        ),
+      );
+      await logActivity(req, {
+        actorType: "customer",
+        actor: bk.email,
+        action: "booking_extended",
+        target: bk.id,
+        details: { minutes: b.minutes, slotsAdded: added.length, total: total / 100 },
+      });
+      return reply({ ok: true, total });
     }
     if (path === "cron/mail" && req.method === "POST") {
       const value = req.headers.get("authorization") || "";
@@ -876,6 +1065,16 @@ async function handler(
             );
           await c.commit();
           after(() => flushMail().then(() => {}));
+          if (rows[0].status === "confirmed") {
+            const st = await settings();
+            after(() =>
+              notifyBySms(
+                st,
+                rows[0].phone,
+                `${st.businessName}: your booking on ${rows[0].date} has been cancelled by the venue. Questions? Call ${st.phone}.`,
+              ),
+            );
+          }
           await logActivity(req, {
             actorType: "admin",
             action: "booking_cancelled_by_admin",
