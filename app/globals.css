@@ -1401,8 +1401,10 @@ footer a:hover {
 .home-hero__poster figure {
   margin: 0;
   position: relative;
-  max-width: 420px;
-  width: 100%;
+  display: inline-block;
+  width: fit-content;
+  max-width: min(420px, 100%);
+  line-height: 0;
 }
 .home-hero__poster figure::before {
   /* offset accent frame behind the poster */
@@ -1414,11 +1416,10 @@ footer a:hover {
 .home-hero__poster img {
   position: relative;
   display: block;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   height: auto;
   max-height: calc(min(100vh, 940px) - 190px);
-  object-fit: contain;
-  background: #0e0f11;
 }
 .home-hero__main {
   position: relative;
