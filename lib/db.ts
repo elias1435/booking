@@ -62,12 +62,14 @@ export async function settings(): Promise<Settings> {
     delete stored.happyEnd;
   }
   // Old 6-bay template → Luxe layout (bays 1–3 private, 4–5 open space).
+  // Matches the template's first six bays (private, open, open, private,
+  // private, open + Bay 6 right-handed), even if extra bays were added.
+  const template = ["private", "open", "open", "private", "private", "open"];
   if (
     Array.isArray(stored.bays) &&
-    stored.bays.length === 6 &&
-    stored.bays[5]?.rightHandOnly === true &&
-    stored.bays[0]?.type === "private" &&
-    stored.bays[1]?.type === "open"
+    stored.bays.length >= 6 &&
+    template.every((t, i) => stored.bays[i]?.type === t) &&
+    stored.bays[5]?.rightHandOnly === true
   )
     delete stored.bays;
   if (Array.isArray(stored.policies))
