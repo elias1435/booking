@@ -105,7 +105,7 @@ export const defaults: Settings = {
   hourlyRate: 40,
   privateHourlyRate: 50,
   happyHourlyRate: 35,
-  posterUrl: "https://luxegolflethbridge.ca/img/Luxe_4th_anniversary_poster.png",
+  posterUrl: "/images/poster.webp",
   foodMenu:
     "# Food\nBites and comfort food served right to your bay — ask our team for today's menu.\n# Drinks\nLocal craft beers, wine, cocktails and soft drinks.",
   smsEnabled: false,

@@ -50,6 +50,10 @@ export async function settings(): Promise<Settings> {
       "https://udrgolf.com/wp-content/uploads/2026/08/udr-gallery2-4.png",
     ],
     hours: [""],
+    posterUrl: [
+      "",
+      "https://luxegolflethbridge.ca/img/Luxe_4th_anniversary_poster.png",
+    ],
     closeHour: [23],
   };
   for (const [key, old] of Object.entries(legacy))
