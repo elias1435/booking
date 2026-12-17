@@ -29,6 +29,8 @@ const labels: Record<string, string> = {
   booking_paid: "Paid booking",
   payment_cancelled: "Cancelled at payment",
   sms_not_delivered: "Text message not delivered",
+  sms_sent: "Text message sent",
+  sms_failed: "Text message failed",
   user_created: "Added user",
   user_updated: "Updated user",
   user_deleted: "Deleted user",

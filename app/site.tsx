@@ -2,12 +2,22 @@
 import { useEffect, useState } from "react";
 import type { Settings } from "@/lib/config";
 
-export const navLinks = [
+type NavLink = { href: string; label: string; children?: NavLink[] };
+export const navLinks: NavLink[] = [
   { href: "/", label: "Home" },
   { href: "/book", label: "Book a Bay" },
   { href: "/#contact", label: "Contact" },
-  { href: "/pricing", label: "Pricing" },
+  {
+    href: "/pricing",
+    label: "Pricing",
+    children: [
+      { href: "/golf", label: "Golf" },
+      { href: "/menu", label: "Food" },
+    ],
+  },
 ];
+/** Flat list (footer etc.). */
+export const allNavLinks = navLinks.flatMap((l) => [l, ...(l.children || [])]);
 
 /** Fixed header: transparent over the hero, solid after scrolling. */
 export function SiteNav({
@@ -44,16 +54,48 @@ export function SiteNav({
         className={`site-nav__links${open ? " is-open" : ""}`}
         aria-label="Main"
       >
-        {navLinks.map((l) => (
-          <a
-            key={l.href}
-            href={l.href}
-            className={active === l.href ? "is-active" : undefined}
-            onClick={() => setOpen(false)}
-          >
-            {l.label}
-          </a>
-        ))}
+        {navLinks.map((l) =>
+          l.children ? (
+            <div key={l.href} className="site-nav__group">
+              <a
+                href={l.href}
+                aria-haspopup="true"
+                className={
+                  [l.href, ...l.children.map((c) => c.href)].includes(active || "")
+                    ? "is-active"
+                    : undefined
+                }
+                onClick={() => setOpen(false)}
+              >
+                {l.label}
+                <span className="site-nav__caret" aria-hidden="true">
+                  ▾
+                </span>
+              </a>
+              <div className="site-nav__sub">
+                {l.children.map((c) => (
+                  <a
+                    key={c.href}
+                    href={c.href}
+                    className={active === c.href ? "is-active" : undefined}
+                    onClick={() => setOpen(false)}
+                  >
+                    {c.label}
+                  </a>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <a
+              key={l.href}
+              href={l.href}
+              className={active === l.href ? "is-active" : undefined}
+              onClick={() => setOpen(false)}
+            >
+              {l.label}
+            </a>
+          ),
+        )}
         <a className="button site-nav__cta" href="/book#book" onClick={() => setOpen(false)}>
           {s.labels.bookButton}
         </a>

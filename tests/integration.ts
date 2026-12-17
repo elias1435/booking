@@ -81,8 +81,19 @@ async function run() {
     ).status,
     200,
   );
+  // Customer self-cancellation is off by default (Admin > Settings).
   assert.equal(
     (await request("manage/cancel", "POST", { token: booking.token })).status,
+    403,
+  );
+  const adminLogin = await request("login", "POST", {
+    email: process.env.ADMIN_EMAIL,
+    password: process.env.ADMIN_PASSWORD,
+  });
+  assert.equal(adminLogin.status, 200);
+  const adminCookie = adminLogin.headers.get("set-cookie")!.split(";")[0];
+  assert.equal(
+    (await request("admin/cancel", "POST", { id: booking.id }, adminCookie)).status,
     200,
   );
   const cancelled = await (

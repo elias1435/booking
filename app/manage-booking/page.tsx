@@ -224,12 +224,25 @@ export default function Manage() {
                   >
                     {s.labels.rescheduleButton}
                   </button>
-                  <button
-                    className="secondary"
-                    onClick={() => setConfirmCancel(true)}
-                  >
-                    {s.labels.cancelButton}
-                  </button>
+                  {s.customerCancelEnabled ? (
+                    <button
+                      className="secondary"
+                      onClick={() => setConfirmCancel(true)}
+                    >
+                      {s.labels.cancelButton}
+                    </button>
+                  ) : (
+                    <p className="muted manage-cancel-note">
+                      Need to cancel? Please contact us
+                      {s.phone ? (
+                        <>
+                          {" "}
+                          at <a href={`tel:${s.phone.replace(/[^\d+]/g, "")}`}>{s.phone}</a>
+                        </>
+                      ) : null}
+                      .
+                    </p>
+                  )}
                 </div>
               )}
               {confirmCancel && (

@@ -14,7 +14,7 @@ import { settingsSchema, type Settings } from "@/lib/config";
 import { currentAdmin, limit, signIn } from "@/lib/auth";
 import { queueMail, flushMail } from "@/lib/mail";
 import { logActivity, listActivity } from "@/lib/activity";
-import { notifyBySms, smsConfigured } from "@/lib/sms";
+import { notifyBySms, sendSms, smsConfigured } from "@/lib/sms";
 import {
   paymentsEnabled,
   releaseExpiredHolds,
@@ -611,6 +611,11 @@ async function handler(
       (path === "manage/cancel" || path === "manage/reschedule") &&
       req.method === "POST"
     ) {
+      if (path === "manage/cancel" && !(await settings()).customerCancelEnabled)
+        return reply(
+          { error: "Online cancellation isn't available. Please contact us to cancel." },
+          403,
+        );
       const b = z
         .object({
           token: z.string().regex(/^[a-f0-9]{64}$/),
@@ -940,6 +945,17 @@ async function handler(
           action: "password_changed",
         });
         return reply({ ok: true });
+      }
+      if (path === "admin/sms/test" && req.method === "POST") {
+        const { to } = z.object({ to: z.string().min(7).max(30) }).parse(await req.json());
+        const st = await settings();
+        const result = await sendSms(
+          { ...st, smsEnabled: true },
+          to,
+          `${st.businessName}: test message from your booking website.`,
+          "test",
+        );
+        return reply(result);
       }
       if (path === "admin/payments" && req.method === "GET") {
         await ensurePaymentTables();

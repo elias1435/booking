@@ -200,7 +200,7 @@ export default async function Home() {
           <h2>Golf season never ends here</h2>
         </div>
         <div className="home-why__media" data-zoom>
-          <img src="/images/hero.jpg" alt="Golf course at sunset" data-parallax="0.1" />
+          <img src="/images/why-luxe.webp" alt="Luxe Golf simulator bay" data-parallax="0.1" />
         </div>
         <div className="home-why__grid">
           {features.map((f, i) => (
@@ -231,7 +231,7 @@ export default async function Home() {
         <div className="home-bays__grid">
           <article className="home-bay" data-reveal>
             <div className="home-bay__img" data-zoom>
-              <img src="/images/simulator.webp" alt="Private simulator room" />
+              <img src="/images/private-rooms.webp" alt="Private simulator room" />
             </div>
             <div className="home-bay__body">
               <p className="eyebrow">Private room</p>
@@ -250,7 +250,7 @@ export default async function Home() {
           </article>
           <article className="home-bay" data-reveal data-reveal-delay="120">
             <div className="home-bay__img" data-zoom>
-              <img src="/images/hero.jpg" alt="Open space simulator bays" />
+              <img src="/images/open-space.webp" alt="Open space simulator bays" />
             </div>
             <div className="home-bay__body">
               <p className="eyebrow">Open space</p>
@@ -340,7 +340,10 @@ export default async function Home() {
 
       {/* ---------- Closing CTA ---------- */}
       <section className="home-cta">
-        <div data-reveal>
+        <div className="home-cta__bg" data-parallax="0.12">
+          <img src="/images/footer-bg.webp" alt="" aria-hidden="true" />
+        </div>
+        <div className="home-cta__copy" data-reveal>
           <h2>Your bay is waiting</h2>
           <p>Book online in under a minute — or give us a call.</p>
           <div className="home-hero__actions">

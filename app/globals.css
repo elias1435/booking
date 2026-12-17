@@ -2210,3 +2210,145 @@ body.menu-open {
 .promo__title {
   font-size: clamp(52px, 5.4vw, 80px);
 }
+
+/* ---------- Pricing dropdown ---------- */
+.site-nav__group {
+  position: relative;
+}
+.site-nav__caret {
+  font-size: 11px;
+  margin-left: 6px;
+}
+.site-nav__sub {
+  position: absolute;
+  top: 100%;
+  left: -16px;
+  min-width: 160px;
+  padding: 8px 0;
+  background: rgba(23, 25, 28, 0.98);
+  border-top: 2px solid var(--primary);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition:
+    opacity 0.2s,
+    transform 0.2s,
+    visibility 0.2s;
+}
+.site-nav__group:hover .site-nav__sub,
+.site-nav__group:focus-within .site-nav__sub {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+.site-nav__sub a {
+  display: block;
+  padding: 10px 16px !important;
+  border-bottom: 0 !important;
+  white-space: nowrap;
+}
+.site-nav__sub a:hover,
+.site-nav__sub a.is-active {
+  color: var(--primary) !important;
+}
+
+/* ---------- Golf & Food pages ---------- */
+.image-page__grid {
+  display: grid;
+  gap: 28px;
+}
+.image-page__grid--pair {
+  grid-template-columns: 1fr 1fr;
+}
+.image-page__item {
+  margin: 0;
+  background: var(--neutral-1, #f7f7f4);
+  padding: 14px;
+}
+.image-page__item img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform 0.4s;
+}
+.image-page__item a {
+  display: block;
+  overflow: hidden;
+}
+.image-page__item a:hover img {
+  transform: scale(1.015);
+}
+.image-page__item figcaption {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--muted, #8a8f96);
+  text-align: center;
+}
+
+/* ---------- Home: closing CTA background ---------- */
+.home-cta {
+  position: relative;
+  overflow: hidden;
+}
+.home-cta__bg {
+  position: absolute;
+  inset: -80px 0;
+}
+.home-cta__bg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 70% 50%;
+}
+.home-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(10, 10, 10, 0.82), rgba(10, 10, 10, 0.55));
+}
+.home-cta__copy {
+  position: relative;
+  z-index: 2;
+}
+
+/* ---------- Admin SMS test / manage cancel note ---------- */
+.sms-test {
+  display: grid;
+  grid-template-columns: minmax(200px, 320px) auto;
+  gap: 8px 12px;
+  align-items: end;
+}
+.sms-test > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.manage-cancel-note {
+  margin: 0;
+  align-self: center;
+}
+
+@media (max-width: 900px) {
+  .site-nav__group {
+    display: flex;
+    flex-direction: column;
+  }
+  .site-nav__caret {
+    display: none;
+  }
+  .site-nav__sub {
+    position: static;
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    background: transparent;
+    border-top: 0;
+    padding: 0 0 6px 18px;
+  }
+  .site-nav__sub a {
+    font-size: 16px !important;
+    padding: 10px 4px !important;
+  }
+  .image-page__grid--pair {
+    grid-template-columns: 1fr;
+  }
+}

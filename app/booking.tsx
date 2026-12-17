@@ -13,7 +13,7 @@ import {
 } from "@/lib/slots";
 import { api, money } from "@/lib/client";
 import { siteTheme } from "@/lib/customization";
-import { SiteNav, navLinks } from "./site";
+import { SiteNav, allNavLinks } from "./site";
 export function SiteHeader({ s }: { s: Settings }) {
   return (
     <>
@@ -61,7 +61,7 @@ export function SiteFooter({ s }: { s: Settings }) {
       )}
       <div>
         <h3>{s.labels.menuTitle}</h3>
-        {navLinks.map((l) => (
+        {allNavLinks.map((l) => (
           <a key={l.href} href={l.href}>
             {l.label}
           </a>

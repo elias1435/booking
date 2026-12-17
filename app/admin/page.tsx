@@ -23,6 +23,22 @@ export default function Admin() {
   const [auth, setAuth] = useState<boolean | null>(null);
   const [me, setMe] = useState<{ email: string; role: string; uid: number } | null>(null);
   const [features, setFeatures] = useState({ payments: false, smsConfigured: false });
+  const [smsTestTo, setSmsTestTo] = useState("");
+  const [smsTest, setSmsTest] = useState<{ busy?: boolean; text?: string; ok?: boolean }>({});
+  async function sendTestSms() {
+    setSmsTest({ busy: true });
+    try {
+      const r = await api("admin/sms/test", "POST", { to: smsTestTo });
+      setSmsTest({
+        ok: r.ok,
+        text: r.ok
+          ? "Sent — check the phone. (Saved in Activity as “Text message sent”.)"
+          : `Not sent: ${r.error}${r.detail ? ` — ${r.detail}` : ""}`,
+      });
+    } catch (e) {
+      setSmsTest({ ok: false, text: (e as Error).message });
+    }
+  }
   const [tab, setTab] = useState("bookings");
   const [s, setS] = useState<Settings>(defaults);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -511,6 +527,41 @@ export default function Admin() {
                   {!features.smsConfigured && " — add FLOWROUTE_ACCESS_KEY, FLOWROUTE_SECRET_KEY and FLOWROUTE_FROM in Hostinger first"}
                 </label>
                 {field("smsAdminPhone", "Admin mobile for SMS alerts (e.g. 403-555-0100)", "tel")}
+                <div className="full sms-test">
+                  <label>
+                    Send a test text to
+                    <input
+                      type="tel"
+                      placeholder="403-555-0100"
+                      value={smsTestTo}
+                      onChange={(e) => setSmsTestTo(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={smsTest.busy || smsTestTo.replace(/\D/g, "").length < 10}
+                    onClick={sendTestSms}
+                  >
+                    {smsTest.busy ? "Sending…" : "Send test SMS"}
+                  </button>
+                  {smsTest.text && (
+                    <p className={smsTest.ok ? "success" : "error"}>{smsTest.text}</p>
+                  )}
+                  <p className="muted">
+                    Every text (sent or failed, with Flowroute&apos;s reply) is listed under
+                    Activity.
+                  </p>
+                </div>
+                <label className="checkbox full">
+                  <input
+                    type="checkbox"
+                    checked={s.customerCancelEnabled}
+                    onChange={(e) => update("customerCancelEnabled", e.target.checked)}
+                  />
+                  Let customers cancel their own booking online (when off, the Manage
+                  Booking page asks them to contact you)
+                </label>
                 {field("heading", "Booking heading")}
                 <label className="full">
                   Introduction
