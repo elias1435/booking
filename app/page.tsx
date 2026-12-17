@@ -62,18 +62,97 @@ export default async function Home() {
       <Motion />
 
       {/* ---------- Hero ---------- */}
-      <section className="home-hero">
-        <div className="home-hero__poster" data-reveal>
-          {s.posterUrl ? (
+      <section
+        className={`home-hero${!s.promoEnabled && !s.posterUrl ? " home-hero--single" : ""}`}
+      >
+        {s.promoEnabled ? (
+          <aside className="promo" aria-label="Special offer">
+            <div className="promo__inner" data-reveal>
+              {s.promoRibbon && <p className="promo__ribbon">{s.promoRibbon}</p>}
+              {s.promoTitle && <h2 className="promo__title">{s.promoTitle}</h2>}
+              {s.promoSubtitle && <p className="promo__subtitle">{s.promoSubtitle}</p>}
+              <div className="promo__cols">
+                <div className="promo__deal">
+                  <p className="promo__label">Special discount</p>
+                  <p className="promo__when">
+                    Mon–Thu {hourLabel(s.happyStart)} – {hourLabel(s.happyEnd)}
+                    {s.happyWeekendEnd > s.happyStart && (
+                      <>
+                        <br />
+                        Fri–Sun {hourLabel(s.happyStart)} – {hourLabel(s.happyWeekendEnd)}
+                      </>
+                    )}
+                  </p>
+                  <div className="promo__gold">
+                    <p>
+                      All bays
+                      <br />
+                      {s.bays
+                        .filter((b) => b.active)
+                        .map((b) => b.name.replace(/^Bay\s*0?/i, ""))
+                        .join(", ")}
+                    </p>
+                    <p className="promo__was">
+                      <s>
+                        {dollars(s.privateHourlyRate)}/{dollars(s.hourlyRate)}
+                      </s>
+                    </p>
+                    <p className="promo__now">
+                      {dollars(s.happyHourlyRate)}
+                      <small>/hr</small>
+                    </p>
+                  </div>
+                </div>
+                <div className="promo__regular">
+                  <p className="promo__label">Regular price</p>
+                  <p className="promo__when">
+                    Mon–Thu {hourLabel(s.happyEnd)} – close
+                    <br />
+                    Fri–Sun all day{s.happyWeekendEnd > s.happyStart ? " (after the special)" : ""}
+                    <br />
+                    All holidays: all day
+                  </p>
+                  {privateBays.length > 0 && (
+                    <div className="promo__rate">
+                      <span>
+                        {privateBays.length} bays
+                        <br />
+                        {bayList(privateBays)}
+                      </span>
+                      <strong>
+                        {dollars(s.privateHourlyRate)}
+                        <small>/hr</small>
+                      </strong>
+                    </div>
+                  )}
+                  {openBays.length > 0 && (
+                    <div className="promo__rate">
+                      <span>
+                        {openBays.length} bays
+                        <br />
+                        {bayList(openBays)}
+                      </span>
+                      <strong>
+                        {dollars(s.hourlyRate)}
+                        <small>/hr</small>
+                      </strong>
+                    </div>
+                  )}
+                </div>
+              </div>
+              {s.promoThanks && <p className="promo__thanks">{s.promoThanks}</p>}
+              <a className="button promo__cta" href="/book#book">
+                {s.labels.bookButton}
+              </a>
+            </div>
+          </aside>
+        ) : s.posterUrl ? (
+          <div className="home-hero__poster" data-reveal>
             <figure>
-              <img
-                src={s.posterUrl}
-                alt={`${s.businessName} special offer`}
-                loading="eager"
-              />
+              <img src={s.posterUrl} alt={`${s.businessName} special offer`} loading="eager" />
             </figure>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         <div className="home-hero__main">
           <div className="home-hero__img" data-parallax="0.08">
             <img src="/images/simulator.webp" alt="Golfer swinging in a Luxe Golf simulator bay" />

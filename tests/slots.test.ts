@@ -7,6 +7,7 @@ import {
   validateDate,
   localNow,
   slotStart,
+  extensionSlots,
 } from "../lib/slots";
 const future = localNow(defaults).plus({ days: 2 }).toISODate()!;
 test("special, private-room and open-space half-hour rates use integer cents", () => {
@@ -109,4 +110,16 @@ test("daylight saving changes keep local booking hours stable", () => {
     slotStart("2027-11-07", 600, defaults).toFormat("HH:mm"),
     "10:00",
   );
+});
+test("add-time slots go before the first or after the last tee time of each bay", () => {
+  const current = [
+    { bayId: 2, minute: 21 * 60 },
+    { bayId: 2, minute: 21 * 60 + 30 },
+  ];
+  assert.deepEqual(extensionSlots(current, 60, "before"), [
+    { bayId: 2, minute: 20 * 60 },
+    { bayId: 2, minute: 20 * 60 + 30 },
+  ]);
+  assert.deepEqual(extensionSlots(current, 30, "after"), [{ bayId: 2, minute: 22 * 60 }]);
+  assert.deepEqual(extensionSlots(current, 60, "after", 9), []);
 });

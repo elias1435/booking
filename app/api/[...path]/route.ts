@@ -38,6 +38,7 @@ import {
   slotPrice,
   slotStart,
   timeLabel,
+  extensionSlots,
   type Slot,
 } from "@/lib/slots";
 export const runtime = "nodejs";
@@ -724,6 +725,7 @@ async function handler(
         .object({
           token: z.string().regex(/^[a-f0-9]{64}$/),
           minutes: z.union([z.literal(30), z.literal(60), z.literal(90), z.literal(120)]),
+          direction: z.enum(["before", "after"]).default("after"),
           bayId: z.number().int().positive().optional(),
         })
         .parse(await req.json());
@@ -745,27 +747,19 @@ async function handler(
           return reply({ error: "Active booking not found" }, 404);
         }
         const current: Slot[] = parseJSON(booking.slots);
-        const bays = [...new Set(current.map((x) => x.bayId))].filter(
-          (id) => !b.bayId || id === b.bayId,
-        );
-        if (!bays.length) {
+        added = extensionSlots(current, b.minutes, b.direction, b.bayId);
+        if (!added.length) {
           await c.rollback();
           return reply({ error: "That bay is not part of this booking" }, 400);
-        }
-        // Add time right after the end of each bay's session.
-        for (const bay of bays) {
-          const end = Math.max(
-            ...current.filter((x) => x.bayId === bay).map((x) => x.minute),
-          );
-          for (let m = end + 30; m <= end + b.minutes; m += 30)
-            added.push({ bayId: bay, minute: m });
         }
         if (!validateSlots(booking.date, added, s)) {
           await c.rollback();
           return reply(
             {
               error:
-                "We can't extend past closing time or into a time that has already passed.",
+                b.direction === "before"
+                  ? "We can't start earlier than opening time or at a time that has already passed."
+                  : "We can't add time past closing.",
             },
             400,
           );
@@ -789,8 +783,8 @@ async function handler(
           booking.id,
           "extended",
           booking.email,
-          `${s.businessName} — Session extended`,
-          `Hi ${booking.name},\n\nYour session on ${booking.date} has been extended by ${b.minutes} minutes.\n${slotSummary(s, newSlots)}\nNew total: ${new Intl.NumberFormat("en", { style: "currency", currency: s.currency }).format(total / 100)} — pay at the venue.\n\n${s.address}\n${s.phone}`,
+          `${s.businessName} — More time added`,
+          `Hi ${booking.name},\n\nYour session on ${booking.date} now ${b.direction === "before" ? "starts" : "ends"} ${b.minutes} minutes ${b.direction === "before" ? "earlier" : "later"}.\n${slotSummary(s, newSlots)}\nNew total: ${new Intl.NumberFormat("en", { style: "currency", currency: s.currency }).format(total / 100)} — pay at the venue.\n\n${s.address}\n${s.phone}`,
         );
         const notifyTo = s.notificationEmail || s.contactEmail;
         if (notifyTo)
@@ -800,7 +794,7 @@ async function handler(
             "admin",
             notifyTo,
             `${s.businessName} — Session extended`,
-            `${booking.name} (${booking.phone}) extended ${b.minutes} min on ${booking.date}.\n${slotSummary(s, newSlots)}\nReference: ${booking.id}`,
+            `${booking.name} (${booking.phone}) added ${b.minutes} min ${b.direction === "before" ? "before" : "after"} their session on ${booking.date}.\n${slotSummary(s, newSlots)}\nReference: ${booking.id}`,
           );
         await c.commit();
       } catch (e) {
@@ -809,7 +803,7 @@ async function handler(
           return reply(
             {
               error:
-                "Sorry, the bay is already booked right after your session. Try a shorter extension or contact us.",
+                `Sorry, the bay is already booked ${b.direction === "before" ? "just before" : "right after"} your session. Try less time or contact us.`,
             },
             409,
           );
@@ -823,8 +817,8 @@ async function handler(
         notifyBySms(
           s,
           bk.phone,
-          `${s.businessName}: your session on ${bk.date} is extended by ${b.minutes} min — ${slotSummary(s, newSlots)}.`,
-          `Session extended: ${bk.name} (${bk.phone}) +${b.minutes} min on ${bk.date}.`,
+          `${s.businessName}: ${b.minutes} min added ${b.direction === "before" ? "before" : "after"} your session on ${bk.date} — ${slotSummary(s, newSlots)}.`,
+          `Time added: ${bk.name} (${bk.phone}) +${b.minutes} min ${b.direction} on ${bk.date}.`,
         ),
       );
       await logActivity(req, {
@@ -832,7 +826,12 @@ async function handler(
         actor: bk.email,
         action: "booking_extended",
         target: bk.id,
-        details: { minutes: b.minutes, slotsAdded: added.length, total: total / 100 },
+        details: {
+          minutes: b.minutes,
+          direction: b.direction,
+          slotsAdded: added.length,
+          total: total / 100,
+        },
       });
       return reply({ ok: true, total });
     }

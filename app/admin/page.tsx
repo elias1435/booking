@@ -230,6 +230,10 @@ export default function Admin() {
             "notificationEmail",
             "posterUrl",
             "foodMenu",
+            "promoRibbon",
+            "promoTitle",
+            "promoSubtitle",
+            "promoThanks",
             "smsAdminPhone",
           ].includes(key)
         }
@@ -474,7 +478,20 @@ export default function Admin() {
                 {field("primaryColor", "Accent / button color", "color")}
                 {field("logoUrl", "Logo image URL or /path")}
                 {field("heroUrl", "Hero background URL or /path")}
-                {field("posterUrl", "Home page poster image URL or /path")}
+                <label className="checkbox full">
+                  <input
+                    type="checkbox"
+                    checked={s.promoEnabled}
+                    onChange={(e) => update("promoEnabled", e.target.checked)}
+                  />
+                  Show the special-offer panel on the home page (prices come from
+                  the rates below)
+                </label>
+                {field("promoRibbon", "Offer panel — ribbon text")}
+                {field("promoTitle", "Offer panel — title")}
+                {field("promoSubtitle", "Offer panel — subtitle")}
+                {field("promoThanks", "Offer panel — bottom message")}
+                {field("posterUrl", "Poster image (used when the offer panel is off)")}
                 <label className="full">
                   Food &amp; drinks menu (Pricing page). Lines starting with # are
                   headings; &quot;Item | $9&quot; adds a priced item; other lines are text.

@@ -3,7 +3,15 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { defaults, type Settings } from "@/lib/config";
 import { api, money } from "@/lib/client";
 import { siteTheme } from "@/lib/customization";
-import { timeLabel, localNow, type Slot } from "@/lib/slots";
+import {
+  timeLabel,
+  localNow,
+  slotStart,
+  slotPrice,
+  closeHourFor,
+  extensionSlots,
+  type Slot,
+} from "@/lib/slots";
 import { SiteFooter, SlotPicker } from "../booking";
 import { SiteNav } from "../site";
 type Booking = {
@@ -29,6 +37,41 @@ export default function Manage() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [extendMinutes, setExtendMinutes] = useState(60);
   const [extendBay, setExtendBay] = useState(0);
+  const [direction, setDirection] = useState<"before" | "after">("after");
+  const [reserved, setReserved] = useState<Slot[]>([]);
+  // Taken tee times on the booking's date, to show which options are free.
+  useEffect(() => {
+    if (!b) return;
+    api(`availability?date=${b.date}`)
+      .then((d) => setReserved(d.reserved || []))
+      .catch(() => setReserved([]));
+  }, [b]);
+  /** Why adding time this way isn't possible, or null if it is. */
+  function blocked(dir: "before" | "after"): string | null {
+    if (!b) return null;
+    const add = extensionSlots(b.slots, extendMinutes, dir, extendBay || undefined);
+    const close = closeHourFor(b.date, s) * 60;
+    if (dir === "before" && add.some((x) => x.minute < s.openHour * 60))
+      return `We open at ${timeLabel(s.openHour * 60)}`;
+    if (dir === "after" && add.some((x) => x.minute >= close))
+      return `We close at ${timeLabel(close)}`;
+    if (add.some((x) => slotStart(b.date, x.minute, s) <= localNow(s)))
+      return "That time has already passed";
+    if (add.some((x) => reserved.some((r) => r.bayId === x.bayId && r.minute === x.minute)))
+      return `The bay is already booked ${dir === "before" ? "just before" : "right after"} your session`;
+    return null;
+  }
+  /** "Bay 02: 9:00 PM – 10:00 PM" for each bay. */
+  function ranges(list: Slot[]) {
+    const byBay = new Map<number, number[]>();
+    for (const x of list) byBay.set(x.bayId, [...(byBay.get(x.bayId) || []), x.minute]);
+    return [...byBay.entries()]
+      .sort((a, z) => a[0] - z[0])
+      .map(
+        ([bay, mins]) =>
+          `${s.bays.find((y) => y.id === bay)?.name || `Bay ${bay}`}: ${timeLabel(Math.min(...mins))} – ${timeLabel(Math.max(...mins) + 30)}`,
+      );
+  }
   async function extend() {
     setBusy(true);
     setError("");
@@ -37,10 +80,11 @@ export default function Manage() {
       await api("manage/extend", "POST", {
         token,
         minutes: extendMinutes,
+        direction,
         ...(extendBay ? { bayId: extendBay } : {}),
       });
       setMessage(
-        `Done — your session is extended by ${extendMinutes} minutes. We've emailed you the updated times.`,
+        `Done — ${extendMinutes} minutes added ${direction === "before" ? "before" : "after"} your session. We've emailed you the updated times.`,
       );
       await load(token);
     } catch (e) {
@@ -207,44 +251,104 @@ export default function Manage() {
             </section>
             {b.status === "confirmed" && (
               <section className="card extend-card">
-                <h2>Extend your session</h2>
-                <p className="muted">
-                  Having fun? Add more time right after your current session —
-                  if the bay is free, it&apos;s yours. Pay the difference at the venue.
-                </p>
-                <div className="extend-controls">
-                  <label>
-                    Add
-                    <select
-                      value={extendMinutes}
-                      onChange={(e) => setExtendMinutes(Number(e.target.value))}
-                    >
-                      <option value={30}>30 minutes</option>
-                      <option value={60}>1 hour</option>
-                      <option value={90}>1.5 hours</option>
-                      <option value={120}>2 hours</option>
-                    </select>
-                  </label>
-                  {new Set(b.slots.map((x) => x.bayId)).size > 1 && (
-                    <label>
-                      Bay
-                      <select
-                        value={extendBay}
-                        onChange={(e) => setExtendBay(Number(e.target.value))}
-                      >
-                        <option value={0}>All my bays</option>
-                        {[...new Set(b.slots.map((x) => x.bayId))].map((id) => (
-                          <option key={id} value={id}>
-                            {s.bays.find((y) => y.id === id)?.name || `Bay ${id}`}
-                          </option>
+                {(() => {
+                  const why = { before: blocked("before"), after: blocked("after") };
+                  const added = extensionSlots(
+                    b.slots,
+                    extendMinutes,
+                    direction,
+                    extendBay || undefined,
+                  );
+                  const extra = added.reduce((sum, x) => sum + slotPrice(x, b.date, s), 0);
+                  const after = [...b.slots, ...added];
+                  const chosenBlocked = why[direction];
+                  return (
+                    <>
+                      <h2>Add more time</h2>
+                      <p className="muted">
+                        Add time before or after your session on the same bay. Pay
+                        the difference at the venue. Want a different time
+                        altogether? Use <strong>{s.labels.rescheduleButton}</strong> above.
+                      </p>
+                      <div className="extend-choice" role="radiogroup" aria-label="When to add time">
+                        {(["before", "after"] as const).map((dir) => (
+                          <button
+                            type="button"
+                            key={dir}
+                            role="radio"
+                            aria-checked={direction === dir}
+                            className={`extend-option${direction === dir ? " is-selected" : ""}`}
+                            onClick={() => setDirection(dir)}
+                          >
+                            <strong>{dir === "before" ? "Start earlier" : "Stay later"}</strong>
+                            <span>
+                              {dir === "before"
+                                ? "Add time before your session"
+                                : "Add time after your session"}
+                            </span>
+                            {why[dir] && <em>Not available: {why[dir]}</em>}
+                          </button>
                         ))}
-                      </select>
-                    </label>
-                  )}
-                  <button disabled={busy} onClick={extend}>
-                    {busy ? s.labels.saving : "Extend session"}
-                  </button>
-                </div>
+                      </div>
+                      <div className="extend-controls">
+                        <label>
+                          How much time
+                          <select
+                            value={extendMinutes}
+                            onChange={(e) => setExtendMinutes(Number(e.target.value))}
+                          >
+                            <option value={30}>30 minutes</option>
+                            <option value={60}>1 hour</option>
+                            <option value={90}>1.5 hours</option>
+                            <option value={120}>2 hours</option>
+                          </select>
+                        </label>
+                        {new Set(b.slots.map((x) => x.bayId)).size > 1 && (
+                          <label>
+                            Bay
+                            <select
+                              value={extendBay}
+                              onChange={(e) => setExtendBay(Number(e.target.value))}
+                            >
+                              <option value={0}>All my bays</option>
+                              {[...new Set(b.slots.map((x) => x.bayId))].map((id) => (
+                                <option key={id} value={id}>
+                                  {s.bays.find((y) => y.id === id)?.name || `Bay ${id}`}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                      </div>
+                      <div className="extend-preview">
+                        <div>
+                          <small>Current</small>
+                          {ranges(b.slots).map((r) => (
+                            <p key={r}>{r}</p>
+                          ))}
+                        </div>
+                        <div>
+                          <small>New</small>
+                          {ranges(after).map((r) => (
+                            <p key={r}>
+                              <strong>{r}</strong>
+                            </p>
+                          ))}
+                          <p className="muted">
+                            +{money(extra, b.currency)} · pay at the venue
+                          </p>
+                        </div>
+                      </div>
+                      <button disabled={busy || !!chosenBlocked} onClick={extend}>
+                        {busy
+                          ? s.labels.saving
+                          : chosenBlocked
+                            ? "Not available"
+                            : `${direction === "before" ? "Start" : "Stay"} ${extendMinutes} min ${direction === "before" ? "earlier" : "later"}`}
+                      </button>
+                    </>
+                  );
+                })()}
               </section>
             )}
             {editing && (

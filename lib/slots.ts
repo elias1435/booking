@@ -76,3 +76,33 @@ export function timeLabel(minute: number) {
     minute: minute % 60,
   }).toFormat("h:mm a");
 }
+
+/**
+ * Tee times to add when a customer adds more time to a booking.
+ * "before" adds time ahead of the earliest tee time of each bay,
+ * "after" adds time following the last one.
+ */
+export function extensionSlots(
+  current: Slot[],
+  minutes: number,
+  direction: "before" | "after",
+  bayId?: number,
+): Slot[] {
+  const bays = [...new Set(current.map((x) => x.bayId))].filter(
+    (id) => !bayId || id === bayId,
+  );
+  const added: Slot[] = [];
+  for (const bay of bays) {
+    const mins = current.filter((x) => x.bayId === bay).map((x) => x.minute);
+    if (direction === "after") {
+      const end = Math.max(...mins);
+      for (let m = end + 30; m <= end + minutes; m += 30)
+        added.push({ bayId: bay, minute: m });
+    } else {
+      const start = Math.min(...mins);
+      for (let m = start - minutes; m < start; m += 30)
+        added.push({ bayId: bay, minute: m });
+    }
+  }
+  return added;
+}
