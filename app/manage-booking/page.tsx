@@ -357,7 +357,7 @@ export default function Manage() {
                           ? s.labels.saving
                           : chosenBlocked
                             ? "Not available"
-                            : `${direction === "before" ? "Start" : "Stay"} ${extendMinutes} min ${direction === "before" ? "earlier" : "later"}`}
+                            : `Confirm ${extendMinutes} min ${direction === "before" ? "earlier" : "later"}`}
                       </button>
                     </>
                   );
