@@ -2204,3 +2204,9 @@ body.menu-open {
     padding: 16px 0 0;
   }
 }
+.promo small {
+  display: inline;
+}
+.promo__title {
+  font-size: clamp(52px, 5.4vw, 80px);
+}
