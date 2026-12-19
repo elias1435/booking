@@ -300,7 +300,9 @@ export default function Admin() {
           Sign out
         </button>
       </aside>
-      <main className="admin-main">
+      <main
+        className={`admin-main${tab === "bookings" && view === "calendar" ? " admin-main--wide" : ""}`}
+      >
         <div className="admin-top">
           <div>
             <p className="eyebrow">ADMINISTRATION</p>

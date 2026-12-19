@@ -72,6 +72,19 @@ export default function BookingCalendar({
     return () => clearInterval(t);
   }, [load]);
 
+  // Popup: close with Escape, stop the page scrolling behind it.
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSelected(null);
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [selected]);
+
   const bays = s.bays.filter((b) => b.active);
   const open = s.openHour * 60;
   const close = closeHourFor(date, s) * 60;
@@ -233,43 +246,80 @@ export default function BookingCalendar({
         </div>
       </div>
       {selected && (
-        <div className="cal__detail">
-          <div>
-            <h3>{selected.name}</h3>
-            <p>
-              <a href={`tel:${selected.phone}`}>{selected.phone}</a> ·{" "}
-              <a href={`mailto:${selected.email}`}>{selected.email}</a>
-            </p>
-            {range(selected).map((r) => (
-              <p key={r}>
-                <strong>{r}</strong>
-              </p>
-            ))}
-            <p>
-              {money(selected.total, selected.currency)} · {selected.status.replace("_", " ")}
-            </p>
-            {selected.notes && <p className="muted">Notes: {selected.notes}</p>}
-            <p className="muted">Ref {selected.id}</p>
-          </div>
-          <div className="actions">
-            {selected.status === "confirmed" &&
-              (confirming ? (
-                <>
-                  <button type="button" onClick={() => cancel(selected)}>
-                    Yes, cancel booking
-                  </button>
-                  <button type="button" className="secondary" onClick={() => setConfirming(false)}>
-                    Keep it
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="secondary" onClick={() => setConfirming(true)}>
-                  Cancel booking
-                </button>
-              ))}
-            <button type="button" className="secondary" onClick={() => setSelected(null)}>
-              Close
+        <div
+          className="cal-modal"
+          role="presentation"
+          onClick={(e) => e.target === e.currentTarget && setSelected(null)}
+        >
+          <div
+            className="cal-modal__box"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cal-modal-title"
+          >
+            <button
+              type="button"
+              className="cal-modal__close"
+              aria-label="Close"
+              onClick={() => setSelected(null)}
+            >
+              ×
             </button>
+            <p className="cal-modal__status" data-status={selected.status}>
+              {selected.status.replace("_", " ")}
+            </p>
+            <h3 id="cal-modal-title">{selected.name}</h3>
+            <dl className="cal-modal__list">
+              <dt>Phone</dt>
+              <dd>
+                <a href={`tel:${selected.phone}`}>{selected.phone}</a>
+              </dd>
+              <dt>Email</dt>
+              <dd>
+                <a href={`mailto:${selected.email}`}>{selected.email}</a>
+              </dd>
+              <dt>Date</dt>
+              <dd>{DateTime.fromISO(selected.date).toFormat("ccc, d LLL yyyy")}</dd>
+              <dt>Times</dt>
+              <dd>
+                {range(selected).map((r) => (
+                  <span key={r} className="cal-modal__range">
+                    {r}
+                  </span>
+                ))}
+              </dd>
+              <dt>Total</dt>
+              <dd>{money(selected.total, selected.currency)}</dd>
+              {selected.notes && (
+                <>
+                  <dt>Notes</dt>
+                  <dd>{selected.notes}</dd>
+                </>
+              )}
+              <dt>Reference</dt>
+              <dd className="cal-modal__ref">{selected.id}</dd>
+            </dl>
+            {error && <p className="error">{error}</p>}
+            <div className="cal-modal__actions">
+              {selected.status === "confirmed" &&
+                (confirming ? (
+                  <>
+                    <button type="button" onClick={() => cancel(selected)}>
+                      Yes, cancel booking
+                    </button>
+                    <button type="button" className="secondary" onClick={() => setConfirming(false)}>
+                      Keep it
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="secondary" onClick={() => setConfirming(true)}>
+                    Cancel booking
+                  </button>
+                ))}
+              <button type="button" className="secondary" onClick={() => setSelected(null)}>
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

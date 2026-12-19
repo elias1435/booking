@@ -2567,3 +2567,151 @@ body.menu-open {
     align-items: flex-start;
   }
 }
+
+/* ---------- Admin calendar: full width + booking popup ---------- */
+.admin-main--wide {
+  max-width: none;
+  margin: 0;
+}
+.admin-main--wide .cal {
+  padding: 20px;
+}
+.admin-main--wide .cal__scroll {
+  max-height: calc(100vh - 260px);
+}
+.cal-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(10, 10, 12, 0.55);
+  animation: cal-fade 0.15s ease;
+}
+.cal-modal__box {
+  position: relative;
+  width: min(520px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 28px 28px 24px;
+  background: #fff;
+  border-radius: 12px;
+  border-top: 4px solid var(--primary);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  animation: cal-pop 0.18s ease;
+}
+.cal-modal__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+  padding: 0 !important;
+  font-size: 26px !important;
+  line-height: 1 !important;
+  background: transparent !important;
+  color: #666b72 !important;
+}
+.cal-modal__close:hover {
+  background: #f2f2ee !important;
+}
+.cal-modal__status {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  background: #e5f4ea;
+  color: #1d6b3a;
+}
+.cal-modal__status[data-status="pending_payment"] {
+  background: #fff4d6;
+  color: #8a5a00;
+}
+.cal-modal__box h3 {
+  margin: 0 40px 16px 0;
+  font-size: 28px;
+}
+.cal-modal__list {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 10px 14px;
+  margin: 0 0 18px;
+}
+.cal-modal__list dt {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: #8a8f96;
+  padding-top: 3px;
+}
+.cal-modal__list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cal-modal__range {
+  display: block;
+  font-weight: 600;
+}
+.cal-modal__ref {
+  font-size: 12px;
+  color: #8a8f96;
+}
+.cal-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@keyframes cal-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+/* Phones: bottom sheet, big touch targets */
+@media (max-width: 600px) {
+  .admin-main--wide .cal {
+    padding: 12px;
+  }
+  .admin-main--wide .cal__scroll {
+    max-height: calc(100vh - 220px);
+  }
+  .cal-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .cal-modal__box {
+    width: 100%;
+    max-height: 88vh;
+    border-radius: 16px 16px 0 0;
+    padding: 24px 18px calc(20px + env(safe-area-inset-bottom));
+    animation: cal-sheet 0.2s ease;
+  }
+  .cal-modal__list {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .cal-modal__list dd {
+    margin-bottom: 10px;
+  }
+  .cal-modal__actions button {
+    flex: 1 1 100%;
+    min-height: 48px;
+  }
+  @keyframes cal-sheet {
+    from {
+      transform: translateY(100%);
+    }
+  }
+}
