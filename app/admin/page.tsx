@@ -6,6 +6,8 @@ import { timeLabel, type Slot } from "@/lib/slots";
 import ActivityPanel from "./activity";
 import UsersPanel, { AccountPanel } from "./users";
 import PaymentsPanel from "./payments";
+import ImageField from "./image-field";
+import BookingCalendar from "./calendar";
 type Booking = {
   id: string;
   date: string;
@@ -42,6 +44,7 @@ export default function Admin() {
   const [tab, setTab] = useState("bookings");
   const [s, setS] = useState<Settings>(defaults);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [view, setView] = useState<"calendar" | "list">("calendar");
   const [query, setQuery] = useState("");
   const [textQuery, setTextQuery] = useState("");
   const [date, setDate] = useState("");
@@ -333,6 +336,25 @@ export default function Admin() {
           </p>
         )}
         {tab === "bookings" && (
+          <div className="view-toggle" role="tablist" aria-label="Bookings view">
+            {(["calendar", "list"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={view === v}
+                className={view === v ? "active" : "secondary"}
+                onClick={() => setView(v)}
+              >
+                {v === "calendar" ? "Calendar" : "List"}
+              </button>
+            ))}
+          </div>
+        )}
+        {tab === "bookings" && view === "calendar" && (
+          <BookingCalendar s={s} onChanged={load} />
+        )}
+        {tab === "bookings" && view === "list" && (
           <>
             <div className="stat-grid">
               <div className="stat">
@@ -492,8 +514,51 @@ export default function Admin() {
                 {field("timezone", "Timezone (Lethbridge: America/Edmonton)")}
                 {field("currency", "Currency code (e.g. CAD, USD, BDT)")}
                 {field("primaryColor", "Accent / button color", "color")}
-                {field("logoUrl", "Logo image URL or /path")}
-                {field("heroUrl", "Hero background URL or /path")}
+                <div className="full image-fields">
+                  <h3>Website images</h3>
+                  <ImageField
+                    label="Logo"
+                    value={s.logoUrl}
+                    fallback="/images/logo-white.png"
+                    onChange={(v) => update("logoUrl", v)}
+                  />
+                  <ImageField
+                    label="Book a Bay page banner"
+                    value={s.heroUrl}
+                    fallback="/images/hero.jpg"
+                    onChange={(v) => update("heroUrl", v)}
+                  />
+                  <ImageField
+                    label="Home — Why Luxe Golf"
+                    value={s.whyImage}
+                    fallback="/images/why-luxe.webp"
+                    onChange={(v) => update("whyImage", v)}
+                  />
+                  <ImageField
+                    label="Home — Private room"
+                    value={s.privateRoomImage}
+                    fallback="/images/private-rooms.webp"
+                    onChange={(v) => update("privateRoomImage", v)}
+                  />
+                  <ImageField
+                    label="Home — Open space"
+                    value={s.openSpaceImage}
+                    fallback="/images/open-space.webp"
+                    onChange={(v) => update("openSpaceImage", v)}
+                  />
+                  <ImageField
+                    label="Home — closing section background"
+                    value={s.ctaImage}
+                    fallback="/images/footer-bg.webp"
+                    onChange={(v) => update("ctaImage", v)}
+                  />
+                  <ImageField
+                    label="Home — poster (shown when the offer panel is off)"
+                    value={s.posterUrl}
+                    fallback="/images/poster.webp"
+                    onChange={(v) => update("posterUrl", v)}
+                  />
+                </div>
                 <label className="checkbox full">
                   <input
                     type="checkbox"
@@ -507,7 +572,6 @@ export default function Admin() {
                 {field("promoTitle", "Offer panel — title")}
                 {field("promoSubtitle", "Offer panel — subtitle")}
                 {field("promoThanks", "Offer panel — bottom message")}
-                {field("posterUrl", "Poster image (used when the offer panel is off)")}
                 <label className="full">
                   Food &amp; drinks menu (Pricing page). Lines starting with # are
                   headings; &quot;Item | $9&quot; adds a priced item; other lines are text.

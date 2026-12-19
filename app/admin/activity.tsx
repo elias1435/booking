@@ -30,6 +30,7 @@ const labels: Record<string, string> = {
   payment_cancelled: "Cancelled at payment",
   sms_not_delivered: "Text message not delivered",
   sms_sent: "Text message sent",
+  image_uploaded: "Uploaded image",
   sms_failed: "Text message failed",
   user_created: "Added user",
   user_updated: "Updated user",

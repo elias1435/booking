@@ -43,6 +43,10 @@ export const settingsSchema = z
       .union([z.literal(""), z.url(), z.string().regex(/^\/\S*$/)])
       .default(""),
     foodMenu: z.string().max(10000).default(""),
+    whyImage: z.union([z.literal(""), z.url(), z.string().regex(/^\/\S*$/)]).default("/images/why-luxe.webp"),
+    privateRoomImage: z.union([z.literal(""), z.url(), z.string().regex(/^\/\S*$/)]).default("/images/private-rooms.webp"),
+    openSpaceImage: z.union([z.literal(""), z.url(), z.string().regex(/^\/\S*$/)]).default("/images/open-space.webp"),
+    ctaImage: z.union([z.literal(""), z.url(), z.string().regex(/^\/\S*$/)]).default("/images/footer-bg.webp"),
     promoEnabled: z.boolean().default(true),
     promoRibbon: z.string().max(120).default(""),
     promoTitle: z.string().max(80).default(""),
@@ -114,6 +118,10 @@ export const defaults: Settings = {
   posterUrl: "/images/poster.webp",
   foodMenu:
     "# Food\nBites and comfort food served right to your bay — ask our team for today's menu.\n# Drinks\nLocal craft beers, wine, cocktails and soft drinks.",
+  whyImage: "/images/why-luxe.webp",
+  privateRoomImage: "/images/private-rooms.webp",
+  openSpaceImage: "/images/open-space.webp",
+  ctaImage: "/images/footer-bg.webp",
   promoEnabled: true,
   promoRibbon: "4th Anniversary Opening Special Price Discount!",
   promoTitle: "4th Anniversary",

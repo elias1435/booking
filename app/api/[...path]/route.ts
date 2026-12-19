@@ -15,6 +15,7 @@ import { currentAdmin, limit, signIn } from "@/lib/auth";
 import { queueMail, flushMail } from "@/lib/mail";
 import { logActivity, listActivity } from "@/lib/activity";
 import { notifyBySms, sendSms, smsConfigured } from "@/lib/sms";
+import { getMedia, saveMedia, MEDIA_MAX_BYTES, MEDIA_TYPES } from "@/lib/media";
 import {
   paymentsEnabled,
   releaseExpiredHolds,
@@ -211,6 +212,17 @@ async function handler(
         [date],
       );
       return reply({ reserved });
+    }
+    const mediaMatch = /^media\/(\d+)$/.exec(path);
+    if (mediaMatch && req.method === "GET") {
+      const m = await getMedia(Number(mediaMatch[1]));
+      if (!m) return reply({ error: "Not found" }, 404);
+      return new NextResponse(new Uint8Array(m.data), {
+        headers: {
+          "Content-Type": m.mime,
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
+      });
     }
     if (path === "session" && req.method === "GET")
       return reply({
@@ -856,6 +868,7 @@ async function handler(
       const adminOnly =
         path.startsWith("admin/users") ||
         path.startsWith("admin/payments") ||
+        path === "admin/media" ||
         path === "admin/settings";
       if (adminOnly && me.role !== "admin")
         return reply({ error: "Only admins can do this" }, 403);
@@ -945,6 +958,24 @@ async function handler(
           action: "password_changed",
         });
         return reply({ ok: true });
+      }
+      if (path === "admin/media" && req.method === "POST") {
+        const form = await req.formData();
+        const file = form.get("file");
+        if (!(file instanceof File)) return reply({ error: "No file uploaded" }, 400);
+        if (!MEDIA_TYPES.includes(file.type))
+          return reply({ error: "Please upload a JPG, PNG, WebP, GIF or AVIF image" }, 400);
+        if (file.size > MEDIA_MAX_BYTES)
+          return reply({ error: "Image is too large (max 5 MB)" }, 400);
+        const id = await saveMedia(file.name, file.type, Buffer.from(await file.arrayBuffer()));
+        await logActivity(req, {
+          actorType: "admin",
+          actor: me.email,
+          action: "image_uploaded",
+          target: String(id),
+          details: { name: file.name, kb: Math.round(file.size / 1024) },
+        });
+        return reply({ url: `/api/media/${id}` }, 201);
       }
       if (path === "admin/sms/test" && req.method === "POST") {
         const { to } = z.object({ to: z.string().min(7).max(30) }).parse(await req.json());
