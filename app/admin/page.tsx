@@ -96,6 +96,7 @@ export default function Admin() {
         password: f.get("password"),
       });
       const d = await api("session");
+      setTab("bookings");
       setMe(d.me);
       if (d.features) setFeatures(d.features);
       setAuth(d.admin);
