@@ -869,6 +869,7 @@ async function handler(
         path.startsWith("admin/users") ||
         path.startsWith("admin/payments") ||
         path === "admin/media" ||
+        path === "admin/activity" ||
         path === "admin/settings";
       if (adminOnly && me.role !== "admin")
         return reply({ error: "Only admins can do this" }, 403);

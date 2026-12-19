@@ -265,7 +265,7 @@ export default function Admin() {
         <h3>{s.businessName}</h3>
         <p className="muted">VENUE ADMIN</p>
         {(me?.role === "staff"
-          ? ["bookings", "activity", "account"]
+          ? ["bookings", "account"]
           : [
               "bookings",
               "activity",
