@@ -431,10 +431,12 @@ export default function Booking({ dark = false }: { dark?: boolean }) {
           <p className="intro" id="rates">
             {s.intro}
           </p>
-          <p className="manage-link">
-            {s.labels.alreadyBooked}{" "}
-            <a href="/manage-booking">{s.labels.manageEmail}</a>
-          </p>
+          {!result && (
+            <p className="manage-link">
+              {s.labels.alreadyBooked}{" "}
+              <a href="/manage-booking">{s.labels.manageEmail}</a>
+            </p>
+          )}
           {preview && <p className="notice">{s.labels.previewMessage}</p>}
           {confirming && (
             <p className="notice" role="status">
@@ -553,7 +555,7 @@ export default function Booking({ dark = false }: { dark?: boolean }) {
                       maxLength={254}
                     />
                   </label>
-                  <label>
+                  <label className="full">
                     {s.labels.phoneLabel}
                     <input
                       name="phone"

@@ -216,14 +216,6 @@ export default function Manage() {
               </p>
               {b.status === "confirmed" && (
                 <div className="actions">
-                  <button
-                    onClick={() => {
-                      setEditing(!editing);
-                      setConfirmCancel(false);
-                    }}
-                  >
-                    {s.labels.rescheduleButton}
-                  </button>
                   {s.customerCancelEnabled ? (
                     <button
                       className="secondary"
@@ -281,7 +273,7 @@ export default function Manage() {
                       <p className="muted">
                         Add time before or after your session on the same bay. Pay
                         the difference at the venue. Want a different time
-                        altogether? Use <strong>{s.labels.rescheduleButton}</strong> above.
+                        altogether? Please contact us.
                       </p>
                       <div className="extend-choice" role="radiogroup" aria-label="When to add time">
                         {(["before", "after"] as const).map((dir) => (
