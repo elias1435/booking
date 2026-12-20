@@ -2715,3 +2715,70 @@ body.menu-open {
     }
   }
 }
+
+/* ---------- Book a Bay page: dark theme (only /book) ---------- */
+.book-dark {
+  color-scheme: dark;
+}
+.book-dark h1,
+.book-dark h2,
+.book-dark h3,
+.book-dark .total {
+  color: #f2f3f5;
+}
+.book-dark .slot {
+  border-radius: 8px;
+}
+.book-dark .slot b {
+  color: #ffffff;
+  font-weight: 600;
+}
+.book-dark .slot span {
+  color: #ff5a6e;
+  font-weight: 500;
+}
+.book-dark .slot.booked,
+.book-dark .slot.closed {
+  background: repeating-linear-gradient(135deg, #1c1d20 0 8px, #222327 8px 16px) !important;
+  border-style: dashed;
+}
+.book-dark .slot.booked b,
+.book-dark .slot.closed b {
+  color: #6f737a;
+}
+.book-dark .slot.booked span,
+.book-dark .slot.closed span {
+  color: #7d8187;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+.book-dark .slot.selected b,
+.book-dark .slot.selected span {
+  color: #ffffff;
+}
+.book-dark .slot:not(:disabled):hover {
+  border-color: var(--primary);
+}
+.book-dark .timetable th,
+.book-dark .timetable td,
+.book-dark .grid-scroll {
+  border-color: #2e3034;
+}
+.book-dark .timetable thead th,
+.book-dark .timetable tbody th {
+  background: #1e2023;
+  color: #f2f3f5;
+}
+.book-dark input,
+.book-dark textarea,
+.book-dark select {
+  background: #25272b;
+  color: #f2f3f5;
+  border-color: #3a3d42;
+}
+.book-dark .filters button {
+  border-color: #3a3d42;
+}
+.book-dark .policy-grid article {
+  border-color: #2e3034;
+}

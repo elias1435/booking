@@ -1,4 +1,4 @@
 import Booking from "../booking";
 export default function Page() {
-  return <Booking />;
+  return <Booking dark />;
 }

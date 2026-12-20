@@ -294,7 +294,33 @@ export function SlotPicker({
     </>
   );
 }
-export default function Booking() {
+/** Dark palette used only on the Book a Bay page. */
+const darkColors: Record<string, string> = {
+  text: "#f2f3f5",
+  muted: "#a4a8ad",
+  background: "#161719",
+  panel: "#1e2023",
+  card: "#25272b",
+  border: "#34373c",
+  available: "#25272b",
+  availableText: "#ffffff",
+  availableBorder: "#3a3d42",
+  happy: "#2a2822",
+  happyText: "#ffffff",
+  happyBorder: "#7a6a3a",
+  booked: "#1c1d20",
+  bookedText: "#7d8187",
+  closed: "#1c1d20",
+  closedText: "#5f6368",
+  success: "#16301f",
+  successText: "#8fe0a9",
+  notice: "#2e2a1a",
+  noticeText: "#f1d98a",
+  error: "#3a1a1f",
+  errorText: "#ff9aa8",
+};
+
+export default function Booking({ dark = false }: { dark?: boolean }) {
   const [s, setS] = useState(defaults);
   const [date, setDate] = useState(localNow(defaults).toISODate()!);
   const [selected, setSelected] = useState<Slot[]>([]);
@@ -375,7 +401,10 @@ export default function Booking() {
   }
   const total = selected.reduce((sum, x) => sum + slotPrice(x, date, s), 0);
   return (
-    <div className="public-site" style={siteTheme(s)}>
+    <div
+      className={`public-site${dark ? " book-dark" : ""}`}
+      style={siteTheme(dark ? { ...s, colors: { ...s.colors, ...darkColors } } : s)}
+    >
       <SiteHeader s={s} />
       <main>
         <section className="policy-panel">

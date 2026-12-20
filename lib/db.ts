@@ -49,12 +49,17 @@ export async function settings(): Promise<Settings> {
       "",
       "https://udrgolf.com/wp-content/uploads/2026/08/udr-gallery2-4.png",
     ],
-    hours: [""],
     posterUrl: [
       "",
       "https://luxegolflethbridge.ca/img/Luxe_4th_anniversary_poster.png",
     ],
     closeHour: [23],
+    // Opening moved from 10 AM to 9 AM.
+    openHour: [10],
+    hours: [
+      "",
+      "Sunday – Thursday: 10 AM – 10 PM\nFriday – Saturday: 10 AM – 12 AM",
+    ],
   };
   for (const [key, old] of Object.entries(legacy))
     if (key in stored && old.includes(stored[key])) delete stored[key];

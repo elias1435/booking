@@ -5,8 +5,6 @@ import type { Settings } from "@/lib/config";
 type NavLink = { href: string; label: string; children?: NavLink[] };
 export const navLinks: NavLink[] = [
   { href: "/", label: "Home" },
-  { href: "/book", label: "Book a Bay" },
-  { href: "/#contact", label: "Contact" },
   {
     href: "/pricing",
     label: "Pricing",
@@ -15,6 +13,7 @@ export const navLinks: NavLink[] = [
       { href: "/menu", label: "Food" },
     ],
   },
+  { href: "/#contact", label: "Contact" },
 ];
 /** Flat list (footer etc.). */
 export const allNavLinks = navLinks.flatMap((l) => [l, ...(l.children || [])]);
