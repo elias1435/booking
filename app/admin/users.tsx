@@ -251,7 +251,12 @@ export default function UsersPanel({ me }: { me: Me }) {
                             />
                             Use Management defaults
                           </label>
-                          {checks(own ?? defaults, (v) => setOwn(v), own === null)}
+                          {checks(own ?? defaults, (v) => setOwn(v))}
+                          <p className="muted perm-note">
+                            {own === null
+                              ? "Following the Management defaults above. Tick or untick any box to give this person their own permissions."
+                              : "This person has their own permissions. Tick “Use Management defaults” to follow the defaults again."}
+                          </p>
                           <button
                             disabled={busy}
                             onClick={() =>

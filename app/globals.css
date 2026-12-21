@@ -2845,3 +2845,7 @@ body.menu-open {
     grid-template-columns: 1fr;
   }
 }
+.perm-note {
+  margin: -6px 0 12px;
+  font-size: 13px;
+}
