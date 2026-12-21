@@ -57,7 +57,7 @@ export default function BookingCalendar({
   const [mode, setMode] = useState<"view" | "details" | "time">("view");
   const [form, setForm] = useState({ name: "", email: "", phone: "", notes: "" });
   const [editDate, setEditDate] = useState("");
-  const [rows, setRows] = useState<Row[]>([]);
+  const [editRows, setEditRows] = useState<Row[]>([]);
   const [saving, setSaving] = useState(false);
   const canTime = permissions.changeTime || permissions.extend || permissions.reduce;
   const [date, setDate] = useState(() => localNow(s).toISODate()!);
@@ -159,7 +159,7 @@ export default function BookingCalendar({
     setConfirming(false);
     setForm({ name: b.name, email: b.email, phone: b.phone, notes: b.notes || "" });
     setEditDate(b.date);
-    setRows(toRows(b.slots));
+    setEditRows(toRows(b.slots));
     setMode(m);
   }
   async function save(b: Booking) {
@@ -171,7 +171,7 @@ export default function BookingCalendar({
         "POST",
         mode === "details"
           ? { id: b.id, details: form }
-          : { id: b.id, schedule: { date: editDate, slots: toSlots(rows) } },
+          : { id: b.id, schedule: { date: editDate, slots: toSlots(editRows) } },
       );
       setMode("view");
       setSelected(null);
@@ -385,12 +385,12 @@ export default function BookingCalendar({
             {mode === "time" &&
               (() => {
                 const originals = toRows(selected.slots);
-                const newTotal = toSlots(rows).reduce(
+                const newTotal = toSlots(editRows).reduce(
                   (sum, x) => sum + slotPrice(x, editDate, s),
                   0,
                 );
                 const setRow = (i: number, patch: Partial<Row>) =>
-                  setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+                  setEditRows(editRows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
                 return (
                   <div className="cal-edit">
                     <label>
@@ -402,7 +402,7 @@ export default function BookingCalendar({
                         onChange={(e) => e.target.value && setEditDate(e.target.value)}
                       />
                     </label>
-                    {rows.map((row, i) => {
+                    {editRows.map((row, i) => {
                       const original = originals.find((o) => o.bayId === row.bayId);
                       return (
                         <div key={i} className="cal-edit__row">
