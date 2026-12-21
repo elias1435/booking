@@ -17,6 +17,12 @@ import { logActivity, listActivity } from "@/lib/activity";
 import { notifyBySms, sendSms, smsConfigured } from "@/lib/sms";
 import { getMedia, saveMedia, MEDIA_MAX_BYTES, MEDIA_TYPES } from "@/lib/media";
 import {
+  resolvePermissions,
+  normalizePermissions,
+  BOOKING_PERMISSIONS,
+  type BookingPermission,
+} from "@/lib/permissions";
+import {
   paymentsEnabled,
   releaseExpiredHolds,
   stripeCheckout,
@@ -66,6 +72,19 @@ const safeBooking = (b: RowDataPacket) => {
 };
 const reply = (data: unknown, status = 200) =>
   NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
+/** Booking permissions of the signed-in admin/Management user. */
+async function permissionsOf(me: Awaited<ReturnType<typeof currentAdmin>>) {
+  if (!me) return null;
+  if (me.role === "admin") return resolvePermissions("admin", null, null);
+  const st = await settings();
+  return resolvePermissions("staff", st.managementPermissions, me.ownPermissions);
+}
+const noPermission = (p: BookingPermission) =>
+  reply(
+    { error: `You don't have permission to: ${BOOKING_PERMISSIONS[p].toLowerCase()}` },
+    403,
+  );
+
 /** Settings without admin-only contact details, for public pages. */
 function publicSettings(s: Settings): Settings {
   return { ...s, notificationEmail: "", smsAdminPhone: "" };
@@ -228,6 +247,7 @@ async function handler(
       return reply({
         admin,
         me,
+        permissions: await permissionsOf(me),
         features: {
           // Online payment is built but hidden until the client asks for it.
           payments: process.env.PAYMENTS_ENABLED === "true",
@@ -870,11 +890,16 @@ async function handler(
         path.startsWith("admin/payments") ||
         path === "admin/media" ||
         path === "admin/activity" ||
+        path === "admin/permissions" ||
         path === "admin/settings";
       if (adminOnly && me.role !== "admin")
         return reply({ error: "Only admins can do this" }, 403);
       if (path === "admin/users" && req.method === "GET")
-        return reply({ users: await listAdminUsers(), me });
+        return reply({
+          users: await listAdminUsers(),
+          me,
+          defaults: normalizePermissions((await settings()).managementPermissions),
+        });
       if (path === "admin/users" && req.method === "POST") {
         const u = z
           .object({
@@ -908,8 +933,10 @@ async function handler(
             role: z.enum(["admin", "staff"]).optional(),
             active: z.boolean().optional(),
             password: z.string().min(8).max(200).optional(),
+            permissions: z.record(z.string(), z.boolean()).nullable().optional(),
           })
           .parse(await req.json());
+        if (u.permissions) u.permissions = normalizePermissions(u.permissions);
         if (u.id === me.uid && (u.active === false || u.role === "staff"))
           return reply({ error: "You can't disable or downgrade your own account" }, 400);
         await updateAdminUser(u.id, u);
@@ -923,6 +950,9 @@ async function handler(
             ...(u.active !== undefined ? { active: u.active } : {}),
             ...(u.password ? { password: "changed" } : {}),
             ...(u.name !== undefined ? { name: u.name } : {}),
+            ...(u.permissions !== undefined
+              ? { permissions: u.permissions === null ? "default" : "custom" }
+              : {}),
           },
         });
         return reply({ ok: true });
@@ -1084,8 +1114,188 @@ async function handler(
       }
       if (path === "admin/mail" && req.method === "POST")
         return reply(await flushMail());
+      if (path === "admin/permissions" && req.method === "PUT") {
+        const defaults = normalizePermissions(
+          z.record(z.string(), z.boolean()).parse(await req.json()),
+        );
+        const current = await settings();
+        await db().query(
+          "INSERT INTO settings(id,value) VALUES(1,?) ON DUPLICATE KEY UPDATE value=VALUES(value)",
+          [JSON.stringify(settingsSchema.parse({ ...current, managementPermissions: defaults }))],
+        );
+        await logActivity(req, {
+          actorType: "admin",
+          actor: me.email,
+          action: "permissions_updated",
+          details: defaults,
+        });
+        return reply({ ok: true, defaults });
+      }
+      if (path === "admin/bookings/update" && req.method === "POST") {
+        const body = z
+          .object({
+            id: z.uuid(),
+            details: z
+              .object({
+                name: z.string().trim().min(2).max(120),
+                email: z.email().max(254),
+                phone: z.string().trim().min(5).max(60),
+                notes: z.string().max(2000).default(""),
+              })
+              .optional(),
+            schedule: z
+              .object({
+                date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+                slots: slotSchema,
+              })
+              .optional(),
+          })
+          .parse(await req.json());
+        const perms = (await permissionsOf(me))!;
+        if (body.details && !perms.editDetails) return noPermission("editDetails");
+        const s = await settings();
+        const c = await db().getConnection();
+        let bk: RowDataPacket | undefined;
+        let newSlots: Slot[] = [];
+        let total = 0;
+        let scheduleChanged = false;
+        const changes: Record<string, unknown> = {};
+        try {
+          await c.beginTransaction();
+          const [rows] = await c.query<RowDataPacket[]>(
+            "SELECT * FROM bookings WHERE id=? FOR UPDATE",
+            [body.id],
+          );
+          bk = rows[0];
+          if (!bk || bk.status !== "confirmed") {
+            await c.rollback();
+            return reply({ error: "Only confirmed bookings can be edited" }, 400);
+          }
+          if (body.schedule) {
+            const oldSlots: Slot[] = parseJSON(bk.slots);
+            const key = (x: Slot) => `${x.bayId}:${x.minute}`;
+            const oldKeys = new Set(oldSlots.map(key));
+            const next = [...body.schedule.slots].sort(
+              (a, z2) => a.bayId - z2.bayId || a.minute - z2.minute,
+            );
+            const newKeys = new Set(next.map(key));
+            if (newKeys.size !== next.length)
+              return (await c.rollback(), reply({ error: "Duplicate tee times" }, 400));
+            const sameDate = body.schedule.date === bk.date;
+            const added = sameDate ? next.filter((x) => !oldKeys.has(key(x))) : next;
+            const removed = sameDate ? oldSlots.filter((x) => !newKeys.has(key(x))) : oldSlots;
+            const oldBays = new Set(oldSlots.map((x) => x.bayId));
+            const sameBays = next.every((x) => oldBays.has(x.bayId));
+            if (added.length || removed.length) {
+              scheduleChanged = true;
+              // Which permission does this change need?
+              const need: BookingPermission =
+                !sameDate || !sameBays || (added.length && removed.length)
+                  ? "changeTime"
+                  : added.length
+                    ? "extend"
+                    : "reduce";
+              const allowed =
+                perms.changeTime ||
+                (need === "extend" && perms.extend) ||
+                (need === "reduce" && perms.reduce) ||
+                (sameDate && sameBays && perms.extend && perms.reduce);
+              if (!allowed) {
+                await c.rollback();
+                return noPermission(need);
+              }
+              if (
+                added.length &&
+                !validateSlots(body.schedule.date, added, s)
+              ) {
+                await c.rollback();
+                return reply(
+                  {
+                    error:
+                      "Those times aren't available: check opening hours, closed dates and that the time hasn't passed.",
+                  },
+                  400,
+                );
+              }
+              await c.query("DELETE FROM reservations WHERE booking_id=?", [bk.id]);
+              for (const x of next)
+                await c.query(
+                  "INSERT INTO reservations(date,bay_id,minute,booking_id) VALUES(?,?,?,?)",
+                  [body.schedule.date, x.bayId, x.minute, bk.id],
+                );
+              newSlots = next;
+              total = next.reduce((sum, x) => sum + slotPrice(x, body.schedule!.date, s), 0);
+              await c.query("UPDATE bookings SET date=?,slots=?,total=? WHERE id=?", [
+                body.schedule.date,
+                JSON.stringify(next),
+                total,
+                bk.id,
+              ]);
+              changes.from = `${bk.date} ${slotSummary(s, oldSlots)}`;
+              changes.to = `${body.schedule.date} ${slotSummary(s, next)}`;
+              changes.change = need;
+            }
+          }
+          if (body.details) {
+            const d = body.details;
+            for (const k of ["name", "email", "phone", "notes"] as const)
+              if ((bk[k] || "") !== d[k]) changes[k] = { from: bk[k], to: d[k] };
+            await c.query("UPDATE bookings SET name=?,email=?,phone=?,notes=? WHERE id=?", [
+              d.name,
+              d.email,
+              d.phone,
+              d.notes,
+              bk.id,
+            ]);
+          }
+          if (scheduleChanged) {
+            const to = body.details?.email || bk.email;
+            const name = body.details?.name || bk.name;
+            await queueMail(
+              c,
+              bk.id,
+              "changed",
+              to,
+              `${s.businessName} — Booking updated`,
+              `Hi ${name},\n\nYour booking has been updated by the venue.\nDate: ${body.schedule!.date}\n${slotSummary(s, newSlots)}\nTotal: ${new Intl.NumberFormat("en", { style: "currency", currency: s.currency }).format(total / 100)} — pay at the venue.\nReference: ${bk.id}\n\n${s.address}\n${s.phone}`,
+            );
+          }
+          await c.commit();
+        } catch (e) {
+          await c.rollback();
+          if ((e as { code?: string }).code === "ER_DUP_ENTRY")
+            return reply(
+              { error: "One of those times is already booked by someone else." },
+              409,
+            );
+          throw e;
+        } finally {
+          c.release();
+        }
+        const b0 = bk!;
+        if (scheduleChanged) {
+          after(() => flushMail().then(() => {}));
+          after(() =>
+            notifyBySms(
+              s,
+              body.details?.phone || b0.phone,
+              `${s.businessName}: your booking is now ${body.schedule!.date}, ${slotSummary(s, newSlots)}.`,
+            ),
+          );
+        }
+        if (Object.keys(changes).length)
+          await logActivity(req, {
+            actorType: "admin",
+            actor: me.email,
+            action: "booking_edited",
+            target: b0.id,
+            details: changes,
+          });
+        return reply({ ok: true });
+      }
       if (path === "admin/cancel" && req.method === "POST") {
         const { id } = z.object({ id: z.uuid() }).parse(await req.json());
+        if (!(await permissionsOf(me))!.cancel) return noPermission("cancel");
         const c = await db().getConnection();
         try {
           await c.beginTransaction();

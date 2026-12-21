@@ -92,6 +92,46 @@ async function run() {
   });
   assert.equal(adminLogin.status, 200);
   const adminCookie = adminLogin.headers.get("set-cookie")!.split(";")[0];
+  // Admin edits details, then extends the session by 30 minutes.
+  assert.equal(
+    (
+      await request(
+        "admin/bookings/update",
+        "POST",
+        {
+          id: booking.id,
+          details: {
+            name: "Integration Edited",
+            email: "integration@example.test",
+            phone: "1111111111",
+            notes: "",
+          },
+        },
+        adminCookie,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await request(
+        "admin/bookings/update",
+        "POST",
+        {
+          id: booking.id,
+          schedule: {
+            date,
+            slots: [
+              { bayId: 1, minute: 600 },
+              { bayId: 1, minute: 630 },
+            ],
+          },
+        },
+        adminCookie,
+      )
+    ).status,
+    200,
+  );
   assert.equal(
     (await request("admin/cancel", "POST", { id: booking.id }, adminCookie)).status,
     200,

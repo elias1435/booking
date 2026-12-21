@@ -53,6 +53,21 @@ export const settingsSchema = z
     promoSubtitle: z.string().max(80).default(""),
     promoThanks: z.string().max(160).default(""),
     customerCancelEnabled: z.boolean().default(false),
+    managementPermissions: z
+      .object({
+        editDetails: z.boolean().default(false),
+        changeTime: z.boolean().default(false),
+        extend: z.boolean().default(false),
+        reduce: z.boolean().default(false),
+        cancel: z.boolean().default(false),
+      })
+      .default({
+        editDetails: false,
+        changeTime: false,
+        extend: false,
+        reduce: false,
+        cancel: false,
+      }),
     smsEnabled: z.boolean().default(false),
     smsAdminPhone: z.string().max(30).default(""),
     closedDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(366),
@@ -128,6 +143,13 @@ export const defaults: Settings = {
   promoSubtitle: "Super Special Price!",
   promoThanks: "Thank you for being with us for 4 years!",
   customerCancelEnabled: false,
+  managementPermissions: {
+    editDetails: false,
+    changeTime: false,
+    extend: false,
+    reduce: false,
+    cancel: false,
+  },
   smsEnabled: false,
   smsAdminPhone: "",
   closedDates: [],

@@ -2782,3 +2782,66 @@ body.menu-open {
 .book-dark .policy-grid article {
   border-color: #2e3034;
 }
+
+/* ---------- Admin: booking editing + permissions ---------- */
+.cal-edit {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 18px;
+}
+.cal-edit__row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 8px;
+}
+.cal-edit__row select,
+.cal-edit input,
+.cal-edit textarea {
+  min-height: 42px;
+}
+.perm-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.perm-list .checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: inherit;
+}
+.perm-list .checkbox input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+}
+.perm-user {
+  margin-top: 10px;
+  padding: 12px 14px;
+  background: #f7f7f4;
+  border-radius: 8px;
+}
+.perm-user > .checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 14px;
+  color: inherit;
+}
+.perm-user > .checkbox input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .cal-edit__row {
+    grid-template-columns: 1fr;
+  }
+}

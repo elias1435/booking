@@ -8,6 +8,7 @@ import UsersPanel, { AccountPanel } from "./users";
 import PaymentsPanel from "./payments";
 import ImageField from "./image-field";
 import BookingCalendar from "./calendar";
+import { NO_PERMISSIONS, type Permissions } from "@/lib/permissions";
 type Booking = {
   id: string;
   date: string;
@@ -25,6 +26,7 @@ export default function Admin() {
   const [auth, setAuth] = useState<boolean | null>(null);
   const [me, setMe] = useState<{ email: string; role: string; uid: number } | null>(null);
   const [features, setFeatures] = useState({ payments: false, smsConfigured: false });
+  const [permissions, setPermissions] = useState<Permissions>(NO_PERMISSIONS);
   const [smsTestTo, setSmsTestTo] = useState("");
   const [smsTest, setSmsTest] = useState<{ busy?: boolean; text?: string; ok?: boolean }>({});
   async function sendTestSms() {
@@ -76,6 +78,7 @@ export default function Admin() {
         setAuth(d.admin);
         setMe(d.me);
         if (d.features) setFeatures(d.features);
+        if (d.permissions) setPermissions(d.permissions);
       })
       .catch((e) => {
         setAuth(false);
@@ -99,6 +102,7 @@ export default function Admin() {
       setTab("bookings");
       setMe(d.me);
       if (d.features) setFeatures(d.features);
+      if (d.permissions) setPermissions(d.permissions);
       setAuth(d.admin);
     } catch (e) {
       setError((e as Error).message);
@@ -355,7 +359,7 @@ export default function Admin() {
           </div>
         )}
         {tab === "bookings" && view === "calendar" && (
-          <BookingCalendar s={s} onChanged={load} />
+          <BookingCalendar s={s} permissions={permissions} onChanged={load} />
         )}
         {tab === "bookings" && view === "list" && (
           <>

@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DateTime } from "luxon";
 import type { Settings } from "@/lib/config";
 import { api, money } from "@/lib/client";
-import { closeHourFor, localNow, timeLabel, type Slot } from "@/lib/slots";
+import { closeHourFor, localNow, timeLabel, slotPrice, type Slot } from "@/lib/slots";
+import type { Permissions } from "@/lib/permissions";
 
 type Booking = {
   id: string;
@@ -23,13 +24,42 @@ const SLOT = 30;
 const ACTIVE = ["confirmed", "pending_payment"];
 
 /** Day view: bays as columns, half-hours as rows, bookings as blocks. */
+type Row = { bayId: number; start: number; end: number };
+
+/** Booking slots grouped into one continuous range per bay. */
+function toRows(slots: Slot[]): Row[] {
+  const byBay = new Map<number, number[]>();
+  for (const x of slots) byBay.set(x.bayId, [...(byBay.get(x.bayId) || []), x.minute]);
+  return [...byBay.entries()]
+    .sort((a, z) => a[0] - z[0])
+    .map(([bayId, mins]) => ({
+      bayId,
+      start: Math.min(...mins),
+      end: Math.max(...mins) + SLOT,
+    }));
+}
+function toSlots(rows: Row[]): Slot[] {
+  const out: Slot[] = [];
+  for (const r of rows)
+    for (let m = r.start; m < r.end; m += SLOT) out.push({ bayId: r.bayId, minute: m });
+  return out;
+}
+
 export default function BookingCalendar({
   s,
+  permissions,
   onChanged,
 }: {
   s: Settings;
+  permissions: Permissions;
   onChanged?: () => void;
 }) {
+  const [mode, setMode] = useState<"view" | "details" | "time">("view");
+  const [form, setForm] = useState({ name: "", email: "", phone: "", notes: "" });
+  const [editDate, setEditDate] = useState("");
+  const [rows, setRows] = useState<Row[]>([]);
+  const [saving, setSaving] = useState(false);
+  const canTime = permissions.changeTime || permissions.extend || permissions.reduce;
   const [date, setDate] = useState(() => localNow(s).toISODate()!);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [selected, setSelected] = useState<Booking | null>(null);
@@ -123,6 +153,55 @@ export default function BookingCalendar({
     const n = localNow(s);
     return n.toISODate() === date ? n.hour * 60 + n.minute : null;
   })();
+
+  function startEdit(b: Booking, m: "details" | "time") {
+    setError("");
+    setConfirming(false);
+    setForm({ name: b.name, email: b.email, phone: b.phone, notes: b.notes || "" });
+    setEditDate(b.date);
+    setRows(toRows(b.slots));
+    setMode(m);
+  }
+  async function save(b: Booking) {
+    setSaving(true);
+    setError("");
+    try {
+      await api(
+        "admin/bookings/update",
+        "POST",
+        mode === "details"
+          ? { id: b.id, details: form }
+          : { id: b.id, schedule: { date: editDate, slots: toSlots(rows) } },
+      );
+      setMode("view");
+      setSelected(null);
+      await load();
+      onChanged?.();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  /** Start/end choices for a bay row, limited by what this user may do. */
+  function choices(row: Row, original: Row | undefined, which: "start" | "end") {
+    const openM = s.openHour * 60;
+    const closeM = closeHourFor(editDate || date, s) * 60;
+    const out: number[] = [];
+    const lo = which === "start" ? openM : row.start + SLOT;
+    const hi = which === "start" ? row.end - SLOT : closeM;
+    for (let m = lo; m <= hi; m += SLOT) {
+      if (!permissions.changeTime && original) {
+        const o = which === "start" ? original.start : original.end;
+        const more = which === "start" ? m < o : m > o;
+        const less = which === "start" ? m > o : m < o;
+        if (more && !permissions.extend) continue;
+        if (less && !permissions.reduce) continue;
+      }
+      out.push(m);
+    }
+    return out;
+  }
 
   async function cancel(b: Booking) {
     setError("");
@@ -221,6 +300,8 @@ export default function BookingCalendar({
                 onClick={() => {
                   setSelected(bl.booking);
                   setConfirming(false);
+                  setMode("view");
+                  setError("");
                 }}
               >
                 <strong>{bl.booking.name}</strong>
@@ -269,7 +350,115 @@ export default function BookingCalendar({
               {selected.status.replace("_", " ")}
             </p>
             <h3 id="cal-modal-title">{selected.name}</h3>
-            <dl className="cal-modal__list">
+            {mode === "details" && (
+              <div className="cal-edit">
+                <label>
+                  Name
+                  <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                </label>
+                <label>
+                  Phone
+                  <input
+                    type="tel"
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Email
+                  <input
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Notes
+                  <textarea
+                    rows={3}
+                    value={form.notes}
+                    onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  />
+                </label>
+              </div>
+            )}
+            {mode === "time" &&
+              (() => {
+                const originals = toRows(selected.slots);
+                const newTotal = toSlots(rows).reduce(
+                  (sum, x) => sum + slotPrice(x, editDate, s),
+                  0,
+                );
+                const setRow = (i: number, patch: Partial<Row>) =>
+                  setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+                return (
+                  <div className="cal-edit">
+                    <label>
+                      Date
+                      <input
+                        type="date"
+                        value={editDate}
+                        disabled={!permissions.changeTime}
+                        onChange={(e) => e.target.value && setEditDate(e.target.value)}
+                      />
+                    </label>
+                    {rows.map((row, i) => {
+                      const original = originals.find((o) => o.bayId === row.bayId);
+                      return (
+                        <div key={i} className="cal-edit__row">
+                          <label>
+                            Bay
+                            <select
+                              value={row.bayId}
+                              disabled={!permissions.changeTime}
+                              onChange={(e) => setRow(i, { bayId: Number(e.target.value) })}
+                            >
+                              {s.bays
+                                .filter((b) => b.active)
+                                .map((b) => (
+                                  <option key={b.id} value={b.id}>
+                                    {b.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          <label>
+                            Start
+                            <select
+                              value={row.start}
+                              onChange={(e) => setRow(i, { start: Number(e.target.value) })}
+                            >
+                              {choices(row, original, "start").map((m) => (
+                                <option key={m} value={m}>
+                                  {timeLabel(m)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            End
+                            <select
+                              value={row.end}
+                              onChange={(e) => setRow(i, { end: Number(e.target.value) })}
+                            >
+                              {choices(row, original, "end").map((m) => (
+                                <option key={m} value={m}>
+                                  {timeLabel(m)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      );
+                    })}
+                    <p className="muted">
+                      New total: <strong>{money(newTotal, selected.currency)}</strong>. The
+                      customer gets an email with the new times.
+                    </p>
+                  </div>
+                );
+              })()}
+            <dl className="cal-modal__list" hidden={mode !== "view"}>
               <dt>Phone</dt>
               <dd>
                 <a href={`tel:${selected.phone}`}>{selected.phone}</a>
@@ -301,7 +490,29 @@ export default function BookingCalendar({
             </dl>
             {error && <p className="error">{error}</p>}
             <div className="cal-modal__actions">
-              {selected.status === "confirmed" &&
+              {mode !== "view" && (
+                <>
+                  <button type="button" disabled={saving} onClick={() => save(selected)}>
+                    {saving ? "Saving…" : "Save changes"}
+                  </button>
+                  <button type="button" className="secondary" onClick={() => setMode("view")}>
+                    Back
+                  </button>
+                </>
+              )}
+              {mode === "view" && selected.status === "confirmed" && permissions.editDetails && (
+                <button type="button" onClick={() => startEdit(selected, "details")}>
+                  Edit details
+                </button>
+              )}
+              {mode === "view" && selected.status === "confirmed" && canTime && (
+                <button type="button" onClick={() => startEdit(selected, "time")}>
+                  Change times
+                </button>
+              )}
+              {mode === "view" &&
+                selected.status === "confirmed" &&
+                permissions.cancel &&
                 (confirming ? (
                   <>
                     <button type="button" onClick={() => cancel(selected)}>

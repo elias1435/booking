@@ -11,6 +11,8 @@ export type AdminUser = {
   active: boolean;
   last_login: string | null;
   created_at: string;
+  /** Own booking permissions; null = use the Management defaults. */
+  permissions: Record<string, boolean> | null;
 };
 
 let ready: Promise<unknown> | undefined;
@@ -27,6 +29,13 @@ export function ensureAdminTable() {
         last_login TIMESTAMP NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )`,
+    )
+    .then(() =>
+      db()
+        .query("ALTER TABLE admin_users ADD COLUMN permissions TEXT NULL")
+        .catch((e) => {
+          if (e?.code !== "ER_DUP_FIELDNAME") throw e;
+        }),
     )
     .catch((e) => {
       ready = undefined;
@@ -60,6 +69,14 @@ const toUser = (r: RowDataPacket): AdminUser => ({
   active: !!r.active,
   last_login: r.last_login,
   created_at: r.created_at,
+  permissions: (() => {
+    if (!r.permissions) return null;
+    try {
+      return JSON.parse(r.permissions);
+    } catch {
+      return null;
+    }
+  })(),
 });
 
 export type CheckResult = {
@@ -110,7 +127,13 @@ export async function createAdminUser(u: {
 
 export async function updateAdminUser(
   id: number,
-  u: { name?: string; role?: AdminRole; active?: boolean; password?: string },
+  u: {
+    name?: string;
+    role?: AdminRole;
+    active?: boolean;
+    password?: string;
+    permissions?: Record<string, boolean> | null;
+  },
 ) {
   await ensureAdminTable();
   const sets: string[] = [];
@@ -119,6 +142,9 @@ export async function updateAdminUser(
   if (u.role !== undefined) (sets.push("role=?"), args.push(u.role));
   if (u.active !== undefined) (sets.push("active=?"), args.push(u.active ? 1 : 0));
   if (u.password) (sets.push("password_hash=?"), args.push(await hashPassword(u.password)));
+  if (u.permissions !== undefined)
+    (sets.push("permissions=?"),
+      args.push(u.permissions === null ? null : JSON.stringify(u.permissions)));
   if (!sets.length) return;
   await db().query(`UPDATE admin_users SET ${sets.join(",")} WHERE id=?`, [...args, id]);
 }

@@ -13,6 +13,8 @@ export type AdminSession = {
   email: string;
   role: "admin" | "staff";
   uid: number; // 0 = backup login from Hostinger environment variables
+  /** The user's own booking permissions (null = Management defaults). */
+  ownPermissions?: Record<string, boolean> | null;
 };
 export async function currentAdmin(): Promise<AdminSession | null> {
   try {
@@ -28,7 +30,7 @@ export async function currentAdmin(): Promise<AdminSession | null> {
     if (uid) {
       const u = await getAdminUser(uid);
       if (!u || !u.active) return null;
-      return { email: u.email, role: u.role, uid };
+      return { email: u.email, role: u.role, uid, ownPermissions: u.permissions };
     }
     return { email: String(payload.sub || ""), role: "admin", uid: 0 };
   } catch {

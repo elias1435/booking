@@ -1,6 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import {
+  BOOKING_PERMISSIONS,
+  PERMISSION_KEYS,
+  NO_PERMISSIONS,
+  normalizePermissions,
+  type Permissions,
+} from "@/lib/permissions";
 
 type User = {
   id: number;
@@ -9,6 +16,7 @@ type User = {
   role: "admin" | "staff";
   active: boolean;
   last_login: string | null;
+  permissions: Record<string, boolean> | null;
 };
 type Me = { email: string; role: string; uid: number };
 
@@ -19,10 +27,15 @@ export default function UsersPanel({ me }: { me: Me }) {
   const [busy, setBusy] = useState(false);
   const [resetId, setResetId] = useState<number | null>(null);
   const [resetPw, setResetPw] = useState("");
+  const [defaults, setDefaults] = useState<Permissions>(NO_PERMISSIONS);
+  const [permsId, setPermsId] = useState<number | null>(null);
+  const [own, setOwn] = useState<Permissions | null>(null);
 
   async function load() {
     try {
-      setUsers((await api("admin/users")).users);
+      const d = await api("admin/users");
+      setUsers(d.users);
+      if (d.defaults) setDefaults(d.defaults);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -63,6 +76,26 @@ export default function UsersPanel({ me }: { me: Me }) {
     form.reset();
   }
 
+  const checks = (
+    value: Permissions,
+    onChange: (v: Permissions) => void,
+    disabled = false,
+  ) => (
+    <div className="perm-list">
+      {PERMISSION_KEYS.map((k) => (
+        <label key={k} className="checkbox">
+          <input
+            type="checkbox"
+            checked={value[k]}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...value, [k]: e.target.checked })}
+          />
+          {BOOKING_PERMISSIONS[k]}
+        </label>
+      ))}
+    </div>
+  );
+
   return (
     <>
       {error && <p className="error" role="alert">{error}</p>}
@@ -75,6 +108,24 @@ export default function UsersPanel({ me }: { me: Me }) {
           option.
         </p>
       )}
+      <section className="admin-panel">
+        <h2>Management permissions</h2>
+        <p className="muted">
+          What Management users can do with an existing booking (from the booking
+          calendar). Admins can always do everything. You can give one person their
+          own permissions with <strong>Permissions</strong> in the list below.
+        </p>
+        {checks(defaults, setDefaults)}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            run(() => api("admin/permissions", "PUT", defaults), "Management permissions saved.")
+          }
+        >
+          Save permissions
+        </button>
+      </section>
       <section className="admin-panel">
         <h2>Add a user</h2>
         <form className="form-grid" onSubmit={add}>
@@ -167,6 +218,18 @@ export default function UsersPanel({ me }: { me: Me }) {
                         >
                           Set password
                         </button>
+                        {u.role === "staff" && (
+                          <button
+                            className="secondary"
+                            disabled={busy}
+                            onClick={() => {
+                              setPermsId(permsId === u.id ? null : u.id);
+                              setOwn(u.permissions ? normalizePermissions(u.permissions) : null);
+                            }}
+                          >
+                            Permissions{u.permissions ? " (custom)" : ""}
+                          </button>
+                        )}
                         <button
                           className="secondary"
                           disabled={busy || self}
@@ -178,6 +241,34 @@ export default function UsersPanel({ me }: { me: Me }) {
                           Delete
                         </button>
                       </div>
+                      {permsId === u.id && (
+                        <div className="perm-user">
+                          <label className="checkbox">
+                            <input
+                              type="checkbox"
+                              checked={own === null}
+                              onChange={(e) => setOwn(e.target.checked ? null : { ...defaults })}
+                            />
+                            Use Management defaults
+                          </label>
+                          {checks(own ?? defaults, (v) => setOwn(v), own === null)}
+                          <button
+                            disabled={busy}
+                            onClick={() =>
+                              run(
+                                () =>
+                                  api("admin/users/update", "POST", {
+                                    id: u.id,
+                                    permissions: own,
+                                  }),
+                                own ? "Custom permissions saved." : "Now using Management defaults.",
+                              ).then(() => setPermsId(null))
+                            }
+                          >
+                            Save
+                          </button>
+                        </div>
+                      )}
                       {resetId === u.id && (
                         <div className="actions" style={{ marginTop: 8 }}>
                           <input
