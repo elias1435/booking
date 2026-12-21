@@ -60,6 +60,18 @@ export default function BookingCalendar({
   const [editRows, setEditRows] = useState<Row[]>([]);
   const [saving, setSaving] = useState(false);
   const canTime = permissions.changeTime || permissions.extend || permissions.reduce;
+  // New phone / walk-in booking.
+  const [newOpen, setNewOpen] = useState(false);
+  const [newDate, setNewDate] = useState("");
+  const [newRows, setNewRows] = useState<Row[]>([]);
+  const [newForm, setNewForm] = useState({
+    name: "",
+    phone: "",
+    email: "",
+    notes: "",
+    sendConfirmation: true,
+  });
+  const [newError, setNewError] = useState("");
   const [date, setDate] = useState(() => localNow(s).toISODate()!);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [selected, setSelected] = useState<Booking | null>(null);
@@ -203,6 +215,46 @@ export default function BookingCalendar({
     return out;
   }
 
+  function openNew(bayId?: number, start?: number) {
+    const firstBay = bayId ?? s.bays.find((b) => b.active)?.id ?? 1;
+    const closeM = closeHourFor(date, s) * 60;
+    let st = start ?? Math.max(s.openHour * 60, Math.ceil(((localNow(s).hour * 60 + localNow(s).minute) || 0) / SLOT) * SLOT);
+    if (st < s.openHour * 60 || st >= closeM) st = s.openHour * 60;
+    setNewDate(date);
+    setNewRows([{ bayId: firstBay, start: st, end: Math.min(st + 60, closeM) }]);
+    setNewForm({ name: "", phone: "", email: "", notes: "", sendConfirmation: true });
+    setNewError("");
+    setNewOpen(true);
+  }
+  async function createBooking() {
+    setSaving(true);
+    setNewError("");
+    try {
+      await api("admin/bookings/create", "POST", {
+        date: newDate,
+        slots: toSlots(newRows),
+        ...newForm,
+      });
+      setNewOpen(false);
+      if (newDate !== date) setDate(newDate);
+      else await load();
+      onChanged?.();
+    } catch (e) {
+      setNewError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  /** Taken tee times on the chosen date, to grey out choices. */
+  const takenOn = (d: string) =>
+    d === date
+      ? new Set(
+          bookings
+            .filter((b) => ACTIVE.includes(b.status))
+            .flatMap((b) => b.slots.map((x) => `${x.bayId}:${x.minute}`)),
+        )
+      : new Set<string>();
+
   async function cancel(b: Booking) {
     setError("");
     try {
@@ -241,6 +293,11 @@ export default function BookingCalendar({
           <button type="button" className="secondary" onClick={() => setDate(localNow(s).toISODate()!)}>
             Today
           </button>
+          {permissions.create && (
+            <button type="button" onClick={() => openNew()}>
+              + New booking
+            </button>
+          )}
         </div>
         <div className="cal__meta">
           <strong>{day.toFormat("cccc, d LLLL yyyy")}</strong>
@@ -279,8 +336,14 @@ export default function BookingCalendar({
             bays.map((b, i) => (
               <div
                 key={`${m}-${b.id}`}
-                className={`cal__cell${m % 60 === 0 ? " is-hour" : ""}${m < open || m >= close ? " is-closed" : ""}`}
+                className={`cal__cell${m % 60 === 0 ? " is-hour" : ""}${m < open || m >= close ? " is-closed" : ""}${permissions.create && m >= open && m < close ? " is-bookable" : ""}`}
                 style={{ gridRow: r + 2, gridColumn: i + 2 }}
+                onClick={
+                  permissions.create && m >= open && m < close
+                    ? () => openNew(b.id, m)
+                    : undefined
+                }
+                title={permissions.create && m >= open && m < close ? `New booking: ${b.name} ${timeLabel(m)}` : undefined}
               />
             )),
           )}
@@ -326,6 +389,168 @@ export default function BookingCalendar({
           )}
         </div>
       </div>
+      {newOpen && (
+        <div
+          className="cal-modal"
+          role="presentation"
+          onClick={(e) => e.target === e.currentTarget && setNewOpen(false)}
+        >
+          <div className="cal-modal__box" role="dialog" aria-modal="true" aria-labelledby="cal-new-title">
+            <button
+              type="button"
+              className="cal-modal__close"
+              aria-label="Close"
+              onClick={() => setNewOpen(false)}
+            >
+              ×
+            </button>
+            <h3 id="cal-new-title">New booking</h3>
+            {(() => {
+              const taken = takenOn(newDate);
+              const closeM = closeHourFor(newDate || date, s) * 60;
+              const times: number[] = [];
+              for (let m = s.openHour * 60; m <= closeM; m += SLOT) times.push(m);
+              const total = toSlots(newRows).reduce(
+                (sum, x) => sum + slotPrice(x, newDate || date, s),
+                0,
+              );
+              const clash = toSlots(newRows).some((x) => taken.has(`${x.bayId}:${x.minute}`));
+              const setRow = (i: number, patch: Partial<Row>) =>
+                setNewRows(newRows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+              return (
+                <div className="cal-edit">
+                  <label>
+                    Date
+                    <input
+                      type="date"
+                      value={newDate}
+                      onChange={(e) => e.target.value && setNewDate(e.target.value)}
+                    />
+                  </label>
+                  {newRows.map((row, i) => (
+                    <div key={i} className="cal-edit__row">
+                      <label>
+                        Bay
+                        <select value={row.bayId} onChange={(e) => setRow(i, { bayId: Number(e.target.value) })}>
+                          {s.bays
+                            .filter((b) => b.active)
+                            .map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.name}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label>
+                        Start
+                        <select
+                          value={row.start}
+                          onChange={(e) => {
+                            const st = Number(e.target.value);
+                            setRow(i, { start: st, end: Math.max(row.end, st + SLOT) });
+                          }}
+                        >
+                          {times.filter((m) => m < closeM).map((m) => (
+                            <option key={m} value={m}>
+                              {timeLabel(m)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        End
+                        <select value={row.end} onChange={(e) => setRow(i, { end: Number(e.target.value) })}>
+                          {times.filter((m) => m > row.start).map((m) => (
+                            <option key={m} value={m}>
+                              {timeLabel(m)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {newRows.length > 1 && (
+                        <button
+                          type="button"
+                          className="secondary cal-edit__remove"
+                          onClick={() => setNewRows(newRows.filter((_, j) => j !== i))}
+                        >
+                          Remove bay
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      const used = new Set(newRows.map((r) => r.bayId));
+                      const next = s.bays.find((b) => b.active && !used.has(b.id));
+                      if (next) setNewRows([...newRows, { ...newRows[0], bayId: next.id }]);
+                    }}
+                  >
+                    + Add another bay
+                  </button>
+                  {clash && <p className="error">Some of these times are already booked.</p>}
+                  <label>
+                    Customer name
+                    <input
+                      value={newForm.name}
+                      onChange={(e) => setNewForm({ ...newForm, name: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Phone
+                    <input
+                      type="tel"
+                      value={newForm.phone}
+                      onChange={(e) => setNewForm({ ...newForm, phone: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Email (optional)
+                    <input
+                      type="email"
+                      value={newForm.email}
+                      onChange={(e) => setNewForm({ ...newForm, email: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Notes
+                    <textarea
+                      rows={2}
+                      value={newForm.notes}
+                      onChange={(e) => setNewForm({ ...newForm, notes: e.target.value })}
+                    />
+                  </label>
+                  <label className="checkbox cal-edit__check">
+                    <input
+                      type="checkbox"
+                      checked={newForm.sendConfirmation}
+                      onChange={(e) => setNewForm({ ...newForm, sendConfirmation: e.target.checked })}
+                    />
+                    Send the customer a confirmation (email, and text if enabled)
+                  </label>
+                  <p className="muted">
+                    Total: <strong>{money(total, s.currency)}</strong> · pay at the venue
+                  </p>
+                  {newError && <p className="error">{newError}</p>}
+                  <div className="cal-modal__actions">
+                    <button
+                      type="button"
+                      disabled={saving || clash || newForm.name.trim().length < 2 || newForm.phone.trim().length < 5}
+                      onClick={createBooking}
+                    >
+                      {saving ? "Saving…" : "Create booking"}
+                    </button>
+                    <button type="button" className="secondary" onClick={() => setNewOpen(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
       {selected && (
         <div
           className="cal-modal"

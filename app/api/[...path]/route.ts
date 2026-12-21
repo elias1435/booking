@@ -1131,6 +1131,98 @@ async function handler(
         });
         return reply({ ok: true, defaults });
       }
+      if (path === "admin/bookings/create" && req.method === "POST") {
+        const b = z
+          .object({
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+            slots: slotSchema,
+            name: z.string().trim().min(2).max(120),
+            phone: z.string().trim().min(5).max(60),
+            email: z.union([z.literal(""), z.email().max(254)]).default(""),
+            notes: z.string().max(2000).default(""),
+            sendConfirmation: z.boolean().default(true),
+          })
+          .parse(await req.json());
+        if (!(await permissionsOf(me))!.create) return noPermission("create");
+        const s = await settings();
+        if (!validateSlots(b.date, b.slots, s))
+          return reply(
+            {
+              error:
+                "Those times aren't available: check opening hours, closed dates and that the time hasn't passed.",
+            },
+            400,
+          );
+        const id = randomUUID(),
+          token = randomBytes(32).toString("hex");
+        const slots = [...b.slots].sort((x, y) => x.bayId - y.bayId || x.minute - y.minute);
+        const total = slots.reduce((sum, x) => sum + slotPrice(x, b.date, s), 0);
+        const c = await db().getConnection();
+        try {
+          await c.beginTransaction();
+          await c.query(
+            "INSERT INTO bookings(id,token_hash,date,name,email,phone,notes,slots,total,currency,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            [
+              id,
+              hash(token),
+              b.date,
+              b.name,
+              b.email,
+              b.phone,
+              b.notes,
+              JSON.stringify(slots),
+              total,
+              s.currency,
+              "confirmed",
+            ],
+          );
+          for (const x of slots)
+            await c.query(
+              "INSERT INTO reservations(date,bay_id,minute,booking_id) VALUES(?,?,?,?)",
+              [b.date, x.bayId, x.minute, id],
+            );
+          if (b.email && b.sendConfirmation)
+            await queueMail(
+              c,
+              id,
+              "confirmation",
+              b.email,
+              `${s.businessName} — Booking confirmed`,
+              `Hi ${b.name},\n\nYour booking is confirmed.\nReference: ${id}\nDate: ${b.date} (${s.timezone})\n${slotSummary(s, slots)}\nTotal: ${new Intl.NumberFormat("en", { style: "currency", currency: s.currency }).format(total / 100)} — pay at the venue.\n\nManage your booking:\n${appBase(req)}/manage-booking?token=${token}\n\n${s.address}\n${s.phone}`,
+            );
+          await c.commit();
+        } catch (e) {
+          await c.rollback();
+          if ((e as { code?: string }).code === "ER_DUP_ENTRY")
+            return reply({ error: "One of those times is already booked." }, 409);
+          throw e;
+        } finally {
+          c.release();
+        }
+        after(() => flushMail().then(() => {}));
+        if (b.sendConfirmation)
+          after(() =>
+            notifyBySms(
+              s,
+              b.phone,
+              `${s.businessName}: your booking is confirmed for ${b.date}, ${slotSummary(s, slots)}. Ref ${id.slice(0, 8)}.`,
+            ),
+          );
+        await logActivity(req, {
+          actorType: "admin",
+          actor: me.email,
+          action: "booking_created_by_staff",
+          target: id,
+          details: {
+            customer: b.name,
+            phone: b.phone,
+            date: b.date,
+            times: slotSummary(s, slots),
+            total: total / 100,
+          },
+        });
+        return reply({ id, total }, 201);
+      }
       if (path === "admin/bookings/update" && req.method === "POST") {
         const body = z
           .object({

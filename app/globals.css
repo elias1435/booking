@@ -2849,3 +2849,30 @@ body.menu-open {
   margin: -6px 0 12px;
   font-size: 13px;
 }
+.cal__cell.is-bookable {
+  cursor: pointer;
+}
+.cal__cell.is-bookable:hover {
+  background: rgba(222, 4, 44, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(222, 4, 44, 0.35);
+}
+.cal-edit__remove {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 8px 12px !important;
+}
+.cal-edit__check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: inherit;
+}
+.cal-edit__check input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+}

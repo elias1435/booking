@@ -4,6 +4,7 @@
  * Admin > Users unless the admin gave that person their own permissions.
  */
 export const BOOKING_PERMISSIONS = {
+  create: "Create bookings (phone / walk-in)",
   editDetails: "Edit customer details (name, phone, email, notes)",
   changeTime: "Change time, bay or date",
   extend: "Extend time (add tee times)",
@@ -17,6 +18,7 @@ export type Permissions = Record<BookingPermission, boolean>;
 export const PERMISSION_KEYS = Object.keys(BOOKING_PERMISSIONS) as BookingPermission[];
 
 export const NO_PERMISSIONS: Permissions = {
+  create: false,
   editDetails: false,
   changeTime: false,
   extend: false,
@@ -24,6 +26,7 @@ export const NO_PERMISSIONS: Permissions = {
   cancel: false,
 };
 export const ALL_PERMISSIONS: Permissions = {
+  create: true,
   editDetails: true,
   changeTime: true,
   extend: true,

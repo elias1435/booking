@@ -55,6 +55,7 @@ export const settingsSchema = z
     customerCancelEnabled: z.boolean().default(false),
     managementPermissions: z
       .object({
+        create: z.boolean().default(false),
         editDetails: z.boolean().default(false),
         changeTime: z.boolean().default(false),
         extend: z.boolean().default(false),
@@ -62,6 +63,7 @@ export const settingsSchema = z
         cancel: z.boolean().default(false),
       })
       .default({
+        create: false,
         editDetails: false,
         changeTime: false,
         extend: false,
@@ -144,6 +146,7 @@ export const defaults: Settings = {
   promoThanks: "Thank you for being with us for 4 years!",
   customerCancelEnabled: false,
   managementPermissions: {
+    create: false,
     editDetails: false,
     changeTime: false,
     extend: false,

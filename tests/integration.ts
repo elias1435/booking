@@ -92,6 +92,26 @@ async function run() {
   });
   assert.equal(adminLogin.status, 200);
   const adminCookie = adminLogin.headers.get("set-cookie")!.split(";")[0];
+  // Admin creates a phone booking (no email) on another bay.
+  const phoneBooking = await request(
+    "admin/bookings/create",
+    "POST",
+    {
+      date,
+      slots: [{ bayId: 2, minute: 600 }],
+      name: "Phone Customer",
+      phone: "2222222222",
+      email: "",
+      sendConfirmation: false,
+    },
+    adminCookie,
+  );
+  assert.equal(phoneBooking.status, 201);
+  const created = await phoneBooking.json();
+  assert.equal(
+    (await request("admin/cancel", "POST", { id: created.id }, adminCookie)).status,
+    200,
+  );
   // Admin edits details, then extends the session by 30 minutes.
   assert.equal(
     (
