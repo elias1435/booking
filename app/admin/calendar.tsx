@@ -313,7 +313,7 @@ export default function BookingCalendar({
           className="cal__grid"
           style={{
             gridTemplateColumns: `72px repeat(${bays.length}, minmax(140px, 1fr))`,
-            gridTemplateRows: `48px repeat(${rows.length}, 28px)`,
+            gridTemplateRows: `48px repeat(${rows.length}, 32px)`,
           }}
         >
           <div className="cal__corner">Time</div>
@@ -355,7 +355,7 @@ export default function BookingCalendar({
               <button
                 type="button"
                 key={`${bl.booking.id}-${bl.bayId}-${bl.start}`}
-                className={`cal__block${selected?.id === bl.booking.id ? " is-selected" : ""}${pending ? " is-pending" : ""}`}
+                className={`cal__block${selected?.id === bl.booking.id ? " is-selected" : ""}${pending ? " is-pending" : ""}${bl.end - bl.start <= SLOT ? " is-short" : ""}`}
                 style={{
                   gridColumn: col + 2,
                   gridRow: `${rowOf(bl.start)} / ${rowOf(bl.end)}`,
@@ -367,11 +367,11 @@ export default function BookingCalendar({
                   setError("");
                 }}
               >
-                <strong>{bl.booking.name}</strong>
+                <strong title={bl.booking.name}>{bl.booking.name}</strong>
                 <span>
                   {timeLabel(bl.start)} – {timeLabel(bl.end)}
                 </span>
-                {bl.end - bl.start >= 60 && <span>{bl.booking.phone}</span>}
+                {bl.end - bl.start >= 90 && <span>{bl.booking.phone}</span>}
                 {pending && <em>Awaiting payment</em>}
               </button>
             );
@@ -382,7 +382,7 @@ export default function BookingCalendar({
               style={{
                 gridColumn: `2 / ${bays.length + 2}`,
                 gridRow: rowOf(Math.floor(nowMin / SLOT) * SLOT),
-                marginTop: `${((nowMin % SLOT) / SLOT) * 28}px`,
+                marginTop: `${((nowMin % SLOT) / SLOT) * 32}px`,
               }}
               aria-hidden="true"
             />

@@ -2876,3 +2876,29 @@ body.menu-open {
   min-height: 0;
   margin: 0;
 }
+
+/* Calendar blocks: content from the top, names never cut off */
+.cal__block {
+  justify-content: flex-start !important;
+  align-items: stretch !important;
+  min-height: 0;
+}
+.cal__block strong,
+.cal__block span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.3;
+  flex-shrink: 0;
+}
+.cal__block.is-short {
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding-top: 2px !important;
+  padding-bottom: 2px !important;
+}
+.cal__block.is-short span {
+  font-size: 11px;
+}
